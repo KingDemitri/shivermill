@@ -11,13 +11,13 @@ endif()
 
 option(SM_COPY_AFTER_BUILD "Copy the built plugin into your plugin folder" OFF)
 option(SM_BUILD_TESTS "Build the host/UI test program" OFF)
-set(JUCE_PATH "" CACHE PATH "Optional local JUCE checkout (otherwise JUCE 8.0.4 is downloaded)")
+set(JUCE_PATH "" CACHE PATH "Optional local JUCE checkout (otherwise JUCE 8.0.15 is downloaded)")
 
 if(JUCE_PATH)
   add_subdirectory(${JUCE_PATH} juce)
 else()
   include(FetchContent)
-  FetchContent_Declare(juce GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 8.0.4 GIT_SHALLOW TRUE)
+  FetchContent_Declare(juce GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 8.0.15 GIT_SHALLOW TRUE)
   FetchContent_MakeAvailable(juce)
 endif()
 
@@ -52,7 +52,10 @@ target_compile_definitions(ShiverMill PUBLIC ${SM_DEFS})
 
 target_link_libraries(ShiverMill
   PRIVATE juce::juce_audio_processors juce::juce_audio_formats juce::juce_gui_basics
-  PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
+  PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+if(NOT WIN32)   # link-time optimisation stays off on Windows while the FL Studio click crash is being chased
+  target_link_libraries(ShiverMill PUBLIC juce::juce_recommended_lto_flags)
+endif()
 if(NOT (UNIX AND NOT APPLE))
   target_link_libraries(ShiverMill PRIVATE juce::juce_audio_utils)
 endif()
