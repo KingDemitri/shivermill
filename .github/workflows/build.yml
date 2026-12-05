@@ -1,0 +1,24 @@
+name: build
+on: [push, workflow_dispatch]
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -A x64
+      - run: cmake --build build --config Release --target ShiverMill_VST3 ShiverMill_Standalone --parallel
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ShiverMill-Windows
+          path: build/ShiverMill_artefacts/Release/
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
+      - run: cmake --build build --target ShiverMill_VST3 ShiverMill_AU ShiverMill_Standalone --parallel 3
+      - run: cd build/ShiverMill_artefacts/Release && zip -ry ../../../ShiverMill-macOS.zip VST3 AU Standalone
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ShiverMill-macOS
+          path: ShiverMill-macOS.zip
