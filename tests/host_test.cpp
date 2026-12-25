@@ -76,14 +76,14 @@ int main (int argc, char** argv)
         ShiverMillProcessor u; u.setRateAndBufferSizeDetails (48000, 512); u.prepareToPlay (48000, 512); u.setParamWithGesture (sm::p_selStart, 0.18f); u.setParamWithGesture (sm::p_selEnd, 0.72f); u.setParamWithGesture (sm::p_combLfoOn, 1); u.loadPreset (6);
         run (u, 512, 60, 2, true);
         u.editorWidth = 1375;
-        { std::unique_ptr<juce::AudioProcessorEditor> r (u.createEditor()); CHECK (r->getWidth() == 1375 && r->getHeight() == 1060, "editor reopens at saved size"); }
+        { std::unique_ptr<juce::AudioProcessorEditor> r (u.createEditor()); CHECK (r->getWidth() == 1375 && r->getHeight() == 1225, "editor reopens at saved size"); }
         u.editorWidth = 0;
         std::unique_ptr<juce::AudioProcessorEditor> e (u.createEditor());
         CHECK (e->getWidth() > 560, "first open is not stuck at minimum size");
         std::printf ("first-open size %d x %d\n", e->getWidth(), e->getHeight());
         for (int w : { 550, 1100, 1650 })
         {
-            e->setSize (w, juce::roundToInt (w * 848.0 / 1100.0));
+            e->setSize (w, juce::roundToInt (w * 980.0 / 1100.0));
             juce::MessageManager::getInstance()->runDispatchLoopUntil (120);
             const auto img = e->createComponentSnapshot (e->getLocalBounds());
             const auto f = outDir.getChildFile ("ui_" + juce::String (w) + ".png"); f.deleteFile();

@@ -96,6 +96,25 @@ int main (int argc, char** argv)
         defaults (p); p[p_ringAmt] = 1; p[p_ringTime] = 8; p[p_release] = 100; p[p_space] = 0; const Out t = render (p, s, 48000, 14, 256, true, 60, 0.5); float tail = 0; for (size_t i = t.l.size() - 4800; i < t.l.size(); ++i) tail = std::max (tail, std::abs (t.l[i])); std::printf ("  longest ring tail after 13 s: %.6f\n", tail); CHECK (tail < 0.003f, "ring dies away");
     }
 
+    std::printf ("glitch, bed, carve, gate B\n");
+    {
+        defaults (p); const Out dry = render (p, s, 48000, 3, 256);
+        p[p_glitchProb] = 1; p[p_glitchRev] = 1; p[p_glitchPitch] = 12; p[p_glitchMix] = 1; p[p_bedSplit] = 3000; p[p_bedChop] = 1; p[p_carve] = 1;
+        CHECK (render (p, s, 48000, 3, 256).l == dry.l, "glitch, bed and carve controls are inert while their switches are off");
+        defaults (p); p[p_patOn] = 1; p[p_glitchOn] = 1; p[p_glitchProb] = 1; const Out g1 = render (p, s, 48000, 3, 256); defaults (p); p[p_patOn] = 1; const Out g0 = render (p, s, 48000, 3, 256);
+        CHECK (g1.l != g0.l && g1.finite && g1.peak <= 0.967f && g1.rms > 0.02f, "glitch changes the sound safely");
+        { const Out a = render (p, s, 48000, 2, 512), b = render (p, s, 48000, 2, 64); double d = 0, m = 0; for (size_t i = 0; i < a.l.size(); ++i) { d += std::pow (a.l[i]-b.l[i], 2); m += a.l[i]*a.l[i]; } std::printf ("  glitch 512 vs 64 block difference: %.1f dB\n", 10*std::log10 (d/m + 1e-12)); CHECK (d/m < 0.01, "glitch is block-size independent"); }
+        { const Out a = render (p, s, 48000, 2, 512), b = render (p, s, 48000, 2, 512); CHECK (a.l == b.l, "glitch is repeatable"); }
+        defaults (p); p[p_patOn] = 1; p[p_bedOn] = 1; p[p_bedChop] = 0; const Out b0 = render (p, s, 48000, 3, 256); p[p_bedChop] = 1; const Out b1 = render (p, s, 48000, 3, 256);
+        CHECK (b0.l != b1.l && b0.finite && b1.finite, "bed chop changes the sound"); p[p_carve] = 1; const Out b2 = render (p, s, 48000, 3, 256); CHECK (b2.l != b1.l && b2.finite && b2.peak <= 0.967f, "carve changes the sound");
+        defaults (p); p[p_gate2] = 0.9f; CHECK (render (p, s, 48000, 3, 256).l != dry.l, "gate B changes the sound");
+        // the low band must pass through glitching untouched: compare energy below 60 Hz
+        auto sub60 = [] (const Out& o) { double lp = 0, e = 0; for (float v : o.l) { lp += 0.0078 * (v - lp); e += lp * lp; } return std::sqrt (e / o.l.size()); };
+        defaults (p); p[p_sub] = 1; p[p_xover] = 300; const Out s0 = render (p, s, 48000, 3, 256); p[p_glitchOn] = 1; p[p_glitchProb] = 1; p[p_glitchPitch] = 12; const Out s1 = render (p, s, 48000, 3, 256);
+        const double dbd = 20 * std::log10 ((sub60 (s1) + 1e-9) / (sub60 (s0) + 1e-9)); std::printf ("  sub-60 Hz energy change with glitch on: %.2f dB\n", dbd); CHECK (std::abs (dbd) < 1.5, "low end is not glitched");
+        for (int k = 0; k < 40; ++k) { Rng q; q.seed (200u + (unsigned) k); randomiseParams (p, q); p[p_glitchOn] = p[p_bedOn] = 1; p[p_patOn] = (float) (k % 2); p[p_glitchProb] = 1; const Out a = render (p, s, k % 2 ? 44100 : 96000, 1.2, 128 + k); CHECK (a.finite && a.peak <= 0.967f, "glitch random stress"); }
+    }
+
     std::printf ("cpu\n");
     defaults (p);
     { const auto t0 = std::chrono::steady_clock::now(); render (p, s, 48000, 20, 256); const double el = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count(); std::printf ("  default, 1 note: %.1f%% of one core\n", el/20*100); }

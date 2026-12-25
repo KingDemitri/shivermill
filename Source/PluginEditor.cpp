@@ -248,13 +248,18 @@ ShiverMillEditor::ShiverMillEditor (ShiverMillProcessor& p)
       combLfoOn (p, p_combLfoOn, "COMB LFO",  ui::lfo,    "Tempo-synced self-modulation of comb tuning."),
       scanLfoOn (p, p_scanLfoOn, "SCAN LFO",  ui::lfo,    "Tempo-synced self-modulation of the grain scan point."),
       patOn     (p, p_patOn,     "PATTERN",   ui::pattern, "Uneven rhythmic chop ahead of the resonators, locked to the DAW. Also fires the Thump."),
+      glitchOn  (p, p_glitchOn,  "GLITCH",    ui::pattern, "Tempo-synced stutter and buffer-repeat on the mangled bands. The low end is never glitched."),
+      bedOn     (p, p_bedOn,     "BED SPLIT", ui::lfo,     "Splits the mangled band so the lower part (the bed) can stay steadier than the top."),
       gateRate     (p, p_gateRate,     "Shiver gate rate"),
       combLfoRate  (p, p_combLfoRate,  "Comb LFO cycle length"),
       combLfoShape (p, p_combLfoShape, "Comb LFO shape"),
       scanLfoRate  (p, p_scanLfoRate,  "Scan LFO cycle length"),
       scanLfoShape (p, p_scanLfoShape, "Scan LFO shape"),
       patSel       (p, p_patSel,       "16-step pattern. From Seed makes a new one with each Randomize."),
-      patRate      (p, p_patRate,      "Length of one pattern step")
+      patRate      (p, p_patRate,      "Length of one pattern step"),
+      glitchStep   (p, p_glitchStep,   "How often the plugin decides whether to start a repeat"),
+      glitchSize   (p, p_glitchSize,   "Length of the slice that gets repeated"),
+      gate2Rate    (p, p_gate2Rate,    "Second gate speed. Combines with the Shiver gate for layered rhythms.")
 {
     const int savedWidth = proc.editorWidth.load();
     setLookAndFeel (&look);
@@ -321,13 +326,23 @@ ShiverMillEditor::ShiverMillEditor (ShiverMillProcessor& p)
         { p_ringInt, "RING INT", ui::pattern, "Distance to the second ring resonator." },
         { p_ringTime, "RING TIME", ui::pattern, "How long the ring takes to die away." },
         { p_thump, "THUMP", ui::low, "Pitch-dropping low hit fired by the pattern. Needs PATTERN on." },
-        { p_thumpNote, "THUMP TUNE", ui::low, "Pitch the thump lands on." } };
+        { p_thumpNote, "THUMP TUNE", ui::low, "Pitch the thump lands on." },
+
+        { p_glitchProb, "CHANCE", ui::pattern, "How likely each glitch step is to become a repeat. Needs GLITCH on." },
+        { p_glitchRev, "REVERSE", ui::pattern, "Chance a repeat plays backwards." },
+        { p_glitchPitch, "PITCH", ui::pattern, "Random pitch range of repeats, in whole semitones either way." },
+        { p_glitchMix, "MIX", ui::pattern, "How completely a repeat replaces the live sound." },
+        { p_bedSplit, "SPLIT", ui::lfo, "Frequency dividing the bed (below) from the top (above). Needs BED SPLIT on." },
+        { p_bedChop, "BED CHOP", ui::lfo, "How much of the gates and pattern cuts also reach the bed. Low keeps it steady." },
+        { p_carve, "CARVE", ui::lfo, "Ducks the bed briefly whenever the top hits, to open space." },
+        { p_gate2, "DEPTH", ui::mangle, "Depth of the second gate. 0 turns it off." } };
     for (const auto& k : list) content.addAndMakeVisible (knobs.add (new Knob (p, k.id, k.title, k.c, k.tip)));
 
     for (juce::Component* c : { (juce::Component*) &wave, (juce::Component*) &drone, (juce::Component*) &keyTrack, (juce::Component*) &monoLow,
                                 (juce::Component*) &combLfoOn, (juce::Component*) &scanLfoOn, (juce::Component*) &gateRate, (juce::Component*) &combLfoRate,
                                 (juce::Component*) &combLfoShape, (juce::Component*) &scanLfoRate, (juce::Component*) &scanLfoShape, (juce::Component*) &presets,
-                                (juce::Component*) &patOn, (juce::Component*) &patSel, (juce::Component*) &patRate })
+                                (juce::Component*) &patOn, (juce::Component*) &patSel, (juce::Component*) &patRate,
+                                (juce::Component*) &glitchOn, (juce::Component*) &bedOn, (juce::Component*) &glitchStep, (juce::Component*) &glitchSize, (juce::Component*) &gate2Rate })
         content.addAndMakeVisible (c);
 
     for (auto* b : { &loadButton, &randomButton, &nudgeButton, &undoButton, &sizeButton, &zoomSelButton, &zoomAllButton }) { content.addAndMakeVisible (b); b->setWantsKeyboardFocus (false); }
@@ -414,6 +429,12 @@ void ShiverMillEditor::layout()
     patOn.setBounds (22, 738, 168, 24); patSel.setBounds (22, 768, 168, 22); patRate.setBounds (22, 796, 168, 22);
     for (int i = 0; i < 7; ++i) place (44 + i, 202 + i * 96, 730, 90, 94);
     for (int i = 0; i < 2; ++i) place (51 + i, 888 + i * 100, 730, 96, 94);
+
+    glitchOn.setBounds (22, 870, 168, 24); glitchStep.setBounds (60, 900, 130, 22); glitchSize.setBounds (60, 928, 130, 22);
+    for (int i = 0; i < 4; ++i) place (53 + i, 202 + i * 92, 866, 90, 100);
+    bedOn.setBounds (580, 870, 120, 24);
+    for (int i = 0; i < 3; ++i) place (57 + i, 706 + i * 88, 866, 86, 100);
+    gate2Rate.setBounds (984, 870, 96, 22); place (60, 984, 896, 96, 76);
 }
 
 void ShiverMillEditor::paintContent (juce::Graphics& g)
@@ -442,6 +463,12 @@ void ShiverMillEditor::paintContent (juce::Graphics& g)
     panel ({ 584, 488, 504, 228 }, "AFTER THE MANGLE", ui::post);
 
     panel ({ 12, 720, 1076, 120 }, "", ui::pattern);
+    panel ({ 12, 844, 1076, 128 }, "", ui::mangle);
+    g.setColour (ui::dim); g.setFont (font (11.0f, true));
+    g.drawText ("GLITCH  (mangled bands only)", 22, 849, 230, 16, juce::Justification::centredLeft);
+    g.drawText ("BED  (between crossover and split)", 580, 849, 260, 16, juce::Justification::centredLeft);
+    g.drawText ("GATE B", 984, 849, 96, 16, juce::Justification::centredLeft);
+    g.setFont (font (11.0f)); g.drawText ("STEP", 22, 900, 36, 22, juce::Justification::centredLeft); g.drawText ("SIZE", 22, 928, 36, 22, juce::Justification::centredLeft);
     g.setColour (ui::low); g.fillRect (874.0f, 736.0f, 1.0f, 88.0f);
     const int now = proc.engine.uiStep.load();
     for (int i = 0; i < 16; ++i)

@@ -74,7 +74,20 @@ enum Kind { kFloat, kBool, kChoice };
  X(ringInt,    "Ring Interval",    -24,    24,   -4.9,  0,    0.01,  kFloat,  "st") \
  X(ringTime,   "Ring Time",         0.05,  8,     1.5,  1,    0.01,  kFloat,  "s") \
  X(thump,      "Thump",             0,     1,     0,    0,    0,     kFloat,  "") \
- X(thumpNote,  "Thump Tune",        24,    48,    31,   0,    0.01,  kFloat,  "note")
+ X(thumpNote,  "Thump Tune",        24,    48,    31,   0,    0.01,  kFloat,  "note") \
+ X(glitchOn,   "Glitch On",         0,     1,     0,    0,    1,     kBool,   "") \
+ X(glitchStep, "Glitch Step",       0,     14,    8,    0,    1,     kChoice, "") \
+ X(glitchSize, "Glitch Size",       0,     14,    11,   0,    1,     kChoice, "") \
+ X(glitchProb, "Glitch Chance",     0,     1,     0.4,  0,    0,     kFloat,  "") \
+ X(glitchRev,  "Glitch Reverse",    0,     1,     0.2,  0,    0,     kFloat,  "") \
+ X(glitchPitch,"Glitch Pitch Spread",0,    12,    0,    0,    0.01,  kFloat,  "st") \
+ X(glitchMix,  "Glitch Mix",        0,     1,     1,    0,    0,     kFloat,  "") \
+ X(bedOn,      "Bed Split On",      0,     1,     0,    0,    1,     kBool,   "") \
+ X(bedSplit,   "Bed Split",         400,   6000,  1800, 1800, 1,     kFloat,  "Hz") \
+ X(bedChop,    "Bed Chop",          0,     1,     0.25, 0,    0,     kFloat,  "") \
+ X(carve,      "Carve",             0,     1,     0,    0,    0,     kFloat,  "") \
+ X(gate2,      "Gate B Depth",      0,     1,     0,    0,    0,     kFloat,  "") \
+ X(gate2Rate,  "Gate B Rate",       0,     14,    13,   0,    1,     kChoice, "")
 
 enum ParamId {
 #define SM_E(id,...) p_##id,

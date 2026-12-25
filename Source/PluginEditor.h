@@ -72,7 +72,7 @@ private:
 class ShiverMillEditor : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
-    static constexpr int kW = 1100, kH = 848;
+    static constexpr int kW = 1100, kH = 980;
 
     explicit ShiverMillEditor (ShiverMillProcessor&);
     ~ShiverMillEditor() override;
@@ -105,8 +105,8 @@ private:
     juce::TextButton loadButton { "LOAD SOUND" }, randomButton { "RANDOMIZE" }, nudgeButton { "NUDGE" }, undoButton { "UNDO" },
                      sizeButton { "SIZE" }, zoomSelButton { "ZOOM SEL" }, zoomAllButton { "SHOW ALL" };
     juce::ComboBox presets;
-    Toggle drone, keyTrack, monoLow, combLfoOn, scanLfoOn, patOn;
-    Choice gateRate, combLfoRate, combLfoShape, scanLfoRate, scanLfoShape, patSel, patRate;
+    Toggle drone, keyTrack, monoLow, combLfoOn, scanLfoOn, patOn, glitchOn, bedOn;
+    Choice gateRate, combLfoRate, combLfoShape, scanLfoRate, scanLfoShape, patSel, patRate, glitchStep, glitchSize, gate2Rate;
     juce::OwnedArray<Knob> knobs;
     std::unique_ptr<juce::FileChooser> chooser;
     juce::String message;

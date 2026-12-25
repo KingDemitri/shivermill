@@ -9,7 +9,7 @@ jobs:
       - run: cmake --build build --config Release --target ShiverMill_VST3 ShiverMill_Standalone --parallel
       - uses: actions/upload-artifact@v4
         with:
-          name: ShiverMill-Windows
+          name: ShiverMill-Windows-VST3_4.0.${{ github.run_number }}
           path: build/ShiverMill_artefacts/Release/
   macos:
     runs-on: macos-latest
@@ -20,5 +20,5 @@ jobs:
       - run: cd build/ShiverMill_artefacts/Release && zip -ry ../../../ShiverMill-macOS.zip VST3 AU Standalone
       - uses: actions/upload-artifact@v4
         with:
-          name: ShiverMill-macOS
+          name: ShiverMill-macOS_4.0.${{ github.run_number }}
           path: ShiverMill-macOS.zip

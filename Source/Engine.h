@@ -167,6 +167,8 @@ public:
         for (auto& c : combs) for (auto& k : c) k.prepare (sr);
         reverb.prepare (sr);
         for (auto& c : rings) for (auto& k : c) k.prepare (sr);
+        gSize = std::max (4096, (int) (sr * 12.0));
+        for (auto& b : gbuf) b.assign ((size_t) gSize, 0.0f);
         reset();
     }
 
@@ -178,6 +180,8 @@ public:
         reverb.reset();
         for (auto& c : rings) for (auto& k : c) k.reset();
         washHp.reset(); noise.seed (12345u); lastStep = INT64_MIN; stepValue = 1; patGain = 1; bendEnv = 0; thumpT = 10.0; thumpPhase = 0; hiEnv = 0; ringDelaySm = false; uiStep.store (-1);
+        gW = 0; gFilled = 0; gActive = false; gLastStep = INT64_MIN; gGain = 0; gateSm2 = 1; carveEnv = 0; bedSplitSm = 1800; bedLp.reset(); bedLp2.reset();
+        for (auto& b : gbuf) std::fill (b.begin(), b.end(), 0.0f);
         for (auto& s : shifter) s.reset();
         xlp1.reset(); xlp2.reset(); xhp1.reset(); xhp2.reset();
         for (Biquad* q : { &bite, &bodyEq, &airEq, &hp, &lpf, &tameHp }) q->reset();
@@ -406,6 +410,21 @@ private:
         const float washK = 1.0f - (float) std::exp (-1.0 / (0.004 * sr));
         const float hiAtk = 1.0f - (float) std::exp (-1.0 / (0.002 * sr)), hiRel = 1.0f - (float) std::exp (-1.0 / (0.06 * sr));
 
+        // ---- bed split (third band), carve, second gate, glitch: all inert unless switched on ----
+        const bool bedOn = p[p_bedOn] > 0.5f;
+        bedSplitSm += 0.25f * (p[p_bedSplit] - bedSplitSm);
+        if (bedOn) { bedLp.lowpass (bedSplitSm, 0.70710678, sr); copyCoeffs (bedLp2, bedLp); } else { bedLp.reset(); bedLp2.reset(); }
+        const float bedChop = p[p_bedChop], carveAmt = p[p_carve];
+        const float carveAtk = 1.0f - (float) std::exp (-1.0 / (0.002 * sr)), carveRel = 1.0f - (float) std::exp (-1.0 / (0.12 * sr));
+        const double gate2Beats = kDivBeats[(int) p[p_gate2Rate]];
+        const float gate2Depth = p[p_gate2];
+        const bool glitchOn = p[p_glitchOn] > 0.5f;
+        const double gStepBeats = kDivBeats[(int) p[p_glitchStep]];
+        const int gLen = std::max (64, std::min (gSize / 3, (int) (kDivBeats[(int) p[p_glitchSize]] / beatsPerSample)));
+        const float gSlew = std::min (1.0f, 1.0f / (float) (0.001 * sr));
+        const float gFade = (float) std::max (8.0, 0.0007 * sr);
+        if (! glitchOn) { gFilled = 0; gActive = false; gLastStep = INT64_MIN; gGain = 0; }
+
         float combNote = p[p_combTune];
         if (p[p_keyTrack] > 0.5f) combNote += (float) (lastNote - 60) + bend;
         if (p[p_combLfoOn] > 0.5f)
@@ -479,7 +498,12 @@ private:
             washSm += washK * (washTarget - washSm);
             const float hiLevel = std::max (std::abs (high[0]), std::abs (high[1]));
             hiEnv += (hiLevel > hiEnv ? hiAtk : hiRel) * (hiLevel - hiEnv);
-            for (int c = 0; c < 2; ++c) high[c] *= patGain;
+            if (bedOn)
+            {
+                const float bedG = 1.0f - (1.0f - patGain) * bedChop;
+                for (int c = 0; c < 2; ++c) { const float bedPart = bedLp.tick (high[c], c); high[c] = bedPart * bedG + (high[c] - bedPart) * patGain; }
+            }
+            else for (int c = 0; c < 2; ++c) high[c] *= patGain;
             float ringOut[2] = { 0, 0 };
             if (ringLive)
             {
@@ -500,8 +524,13 @@ private:
             const double gc = (beats + i * beatsPerSample) / gateBeats;
             const float gateTarget = (gc - std::floor (gc)) < 0.55 ? 1.0f : 1.0f - q[17];
             gateSm += std::min (1.0f, 1.0f / (float) (0.001 * sr)) * (gateTarget - gateSm);
+            const double gc2 = (beats + i * beatsPerSample) / gate2Beats;
+            const float gateTarget2 = (gc2 - std::floor (gc2)) < 0.5 ? 1.0f : 1.0f - gate2Depth;
+            gateSm2 += std::min (1.0f, 1.0f / (float) (0.001 * sr)) * (gateTarget2 - gateSm2);
+            const float gateAll = gateSm * gateSm2;
 
             // ---- high band: comb -> shift -> drive -> fold -> crush ----
+            float topP[2] = { 0, 0 }, bedP[2] = { 0, 0 };
             holdPhase += holdInc;
             const bool latch = holdPhase >= 1.0f; if (latch) holdPhase -= 1.0f;
             for (int c = 0; c < 2; ++c)
@@ -519,7 +548,17 @@ private:
                 if (latch || ! downsOn) held[c] = x;
                 x = held[c];
                 if (q[6] > 0.001f) { const float steps = std::pow (2.0f, 11.0f - q[6] * 9.5f); const float cr = std::round (x * steps) / steps; x += std::min (1.0f, q[6] * 8.0f) * (cr - x); }
-                high[c] = x * gateSm;
+                if (bedOn) { const float bedPart = bedLp2.tick (x, c); bedP[c] = bedPart; topP[c] = x - bedPart; }
+                else high[c] = x * gateAll;
+            }
+            if (bedOn)
+            {
+                // The bed (below the split) follows the gates only as much as Bed Chop says, and ducks under hits in the top.
+                const float bedG2 = 1.0f - (1.0f - gateAll) * bedChop;
+                const float duck = 1.0f - 0.8f * carveAmt * std::min (1.0f, carveEnv * 3.0f);
+                for (int c = 0; c < 2; ++c) high[c] = bedP[c] * bedG2 * duck + topP[c] * gateAll;
+                const float td = std::max (std::abs (topP[0]), std::abs (topP[1]));
+                carveEnv += (td > carveEnv ? carveAtk : carveRel) * (td - carveEnv);
             }
 
             // ---- recombine, then post controls ----
@@ -530,6 +569,42 @@ private:
             for (int c = 0; c < 2; ++c) o[c] = (high[c] + ringOut[c] * p[p_ringAmt] * 1.5f + washS[c]) * q[9] * 0.8f;
             const float mid = 0.5f * (o[0] + o[1]), side = 0.5f * (o[0] - o[1]) * q[11];
             o[0] = mid + side; o[1] = mid - side;
+
+            // ---- glitch: tempo-synced stutter / buffer repeat of the mangled bands. The low band never passes through here. ----
+            if (glitchOn)
+            {
+                for (int c = 0; c < 2; ++c) gbuf[c][(size_t) (gW % gSize)] = o[c];
+                const double gb = (beats + i * beatsPerSample) / gStepBeats;
+                const auto gs = (int64_t) std::floor (gb + 1.0e-9);
+                if (gs != gLastStep)
+                {
+                    gLastStep = gs; gActive = false;
+                    Rng grng; grng.seed ((uint32_t) (gs * 2654435761LL) ^ ((uint32_t) p[p_seed] * 7919u + 13u));
+                    const float u1 = grng.uni(), u2 = grng.uni(), u3 = grng.bi();
+                    if (u1 < p[p_glitchProb] && gFilled >= gLen + 2)
+                    {
+                        gActive = true; gLenA = gLen; gStart = gW - gLen; gPos = 0; gRev = u2 < p[p_glitchRev];
+                        gInc = std::pow (2.0, std::round (u3 * p[p_glitchPitch]) / 12.0);
+                    }
+                }
+                if (gActive && gW - gStart > gSize - 8) gActive = false;
+                gGain += gSlew * ((gActive ? 1.0f : 0.0f) - gGain);
+                if (gGain > 1.0e-4f)
+                {
+                    const double rp = gRev ? (double) (gLenA - 1) - gPos : gPos;
+                    const double ap = (double) gStart + rp;
+                    const auto i0 = (int64_t) std::floor (ap); const float fr = (float) (ap - (double) i0);
+                    const float edge = std::min (1.0f, std::min ((float) gPos, (float) ((double) gLenA - gPos)) / gFade);
+                    for (int c = 0; c < 2; ++c)
+                    {
+                        const float a0 = gbuf[c][(size_t) (((i0 % gSize) + gSize) % gSize)], a1 = gbuf[c][(size_t) ((((i0 + 1) % gSize) + gSize) % gSize)];
+                        const float rep = (a0 + fr * (a1 - a0)) * edge;
+                        o[c] += gGain * p[p_glitchMix] * (rep - o[c]);
+                    }
+                    gPos += gInc; while (gPos >= (double) gLenA) gPos -= (double) gLenA;
+                }
+                ++gW; if (gFilled < gSize) ++gFilled;
+            }
             for (int c = 0; c < 2; ++c)
             {
                 float x = bite.tick (o[c], c);
@@ -592,6 +667,8 @@ private:
     Target sm_; float combDelaySm[2] = {}, xoverSm = 180;
     Biquad xlp1, xlp2, xhp1, xhp2, bite, bodyEq, airEq, hp, lpf, tameHp;
     Comb combs[2][2]; FreqShifter shifter[2]; AdaaTanh sat[2], satLow[2], satPost[2]; AdaaFold folder[2]; Reverb reverb;
+    std::vector<float> gbuf[2]; int gSize = 4096; int64_t gW = 0, gStart = 0, gLastStep = INT64_MIN; int gFilled = 0, gLenA = 64; bool gActive = false, gRev = false;
+    double gPos = 0, gInc = 1; float gGain = 0, gateSm2 = 1, carveEnv = 0, bedSplitSm = 1800; Biquad bedLp, bedLp2;
     Comb rings[2][2]; Biquad washHp; Rng noise; int64_t lastStep = INT64_MIN; int stepValue = 1; bool ringDelaySm = false;
     float patGain = 1, washSm = 0, bendEnv = 0, hiEnv = 0, thumpLevel = 0, ringD[2] = {}; double thumpT = 10.0, thumpPhase = 0;
     float held[2] = {}, dcX[2] = {}, dcY[2] = {}, holdPhase = 1, compEnv = 0, tameEnv = 0, limGain = 1, gateSm = 1, subEnv = 0;

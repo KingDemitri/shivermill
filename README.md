@@ -4,6 +4,16 @@ An instrument plugin: load a sound, pick a region, play it from MIDI (or press D
 The grain cloud is split at a crossover. The low band stays solid; the high band goes through
 twin tuned combs, a frequency shifter, drive, wavefold, bit crush, downsample and a synced gate.
 
+## What's new in v4
+
+All new controls start switched off, so every older sound and preset renders exactly as it did in v3 (checked bit for bit).
+
+- **Glitch** (bottom-left panel): tempo-synced stutter and buffer repeat on the mangled bands only. The low end is never glitched. `STEP` is how often it decides whether to start a repeat, `SIZE` is the length of the slice that repeats, `CHANCE` is how likely each step is to repeat, `REVERSE` and `PITCH` add backwards and pitched repeats, `MIX` is how completely a repeat replaces the live sound. The choices depend only on the Seed and the song position, so a bounce repeats exactly.
+- **Bed split**: splits the mangled band at `SPLIT` so the lower part (the bed) can stay steadier than the top. `BED CHOP` sets how much of the gates and pattern cuts also reach the bed. `CARVE` ducks the bed whenever the top hits, which opens space.
+- **Gate B**: a second gate with its own rate that stacks on the first, for layered rhythms (for example 1/16 with 1/32).
+- Two new starting points, **Glitch Bed (130 BPM)** and **Stutter Rain (150 BPM)**.
+- Randomize, Nudge and Undo know about the new controls. The window is taller (the shape is still locked, everything scales together).
+
 ## Build it
 
 ### Option A: let GitHub build it (nothing to install)
@@ -13,7 +23,7 @@ twin tuned combs, a frequency shifter, drive, wavefold, bit crush, downsample an
 
 ### Option B: build on your computer
 Needs CMake 3.22+, Git, and Visual Studio 2022 with "Desktop development with C++" (Windows) or Xcode (macOS).
-JUCE 8.0.4 is downloaded automatically.
+JUCE 8.0.15 is downloaded automatically.
 
     cmake -S . -B build
     cmake --build build --config Release --parallel
@@ -75,6 +85,11 @@ RANDOMIZE also varies the pattern and ring settings, but only you switch PATTERN
 * Samples up to 2 minutes are stored inside the project. Longer files are referenced by path, so keep them in place.
 * DRONE is saved with the project. Turn it off if you don't want sound without MIDI.
 * The output has a safety limiter at -0.3 dBFS. Randomizing can still jump in loudness, and a few results are very quiet.
+
+## If it crashes
+Run `Standalone/ShiverMill.exe` from the Windows download and click around.
+If that also crashes, the fault is in the plugin; if only the DAW crashes, it is in how the two interact.
+Windows records details under Event Viewer, Windows Logs, Application (faulting module and exception code).
 
 ## Tests
     cmake -S . -B build -DSM_BUILD_TESTS=ON && cmake --build build --config Release

@@ -12,7 +12,8 @@ inline bool presetKeeps (int i) { return i == p_selStart || i == p_selEnd || i =
 
 inline const std::vector<Preset>& factoryPresets()
 {
-    static const std::vector<Preset> list = {
+    static const std::vector<Preset> list = [] {
+    std::vector<Preset> v = {
       { "Cold Shiver", {} },
       { "Wire Strings (stretched)", { {p_scan,0.03f},{p_size,180},{p_density,45},{p_jitter,0.015f},{p_timing,0.1f},{p_spray,0.12f},{p_shards,0.06f},{p_reverse,0.35f},{p_shape,0.95f},
           {p_attack,350},{p_release,1800},{p_combTune,60},{p_combInt,12.12f},{p_combFb,0.92f},{p_combDamp,0.18f},{p_combMix,0.7f},{p_shift,6},{p_shiftMix,0.35f},{p_drive,9},{p_fold,0.06f},
@@ -37,6 +38,15 @@ inline const std::vector<Preset>& factoryPresets()
       { "150 BPM: Spill Study", { {p_scan,0.592f}, {p_size,102.764f}, {p_density,108.058f}, {p_jitter,0.129f}, {p_timing,0.344f}, {p_shape,0.05f}, {p_spread,0.859f}, {p_combInt,19.02f}, {p_combFb,-0.96f}, {p_combDamp,0.0f}, {p_combMix,0.525f}, {p_shiftMix,0.345f}, {p_drive,15.928f}, {p_fold,0.241f}, {p_crush,0.09f}, {p_gate,0.581f}, {p_xover,135.348f}, {p_lowDrive,19.109f}, {p_lowLevel,-2.557f}, {p_sub,0.507f}, {p_highLevel,8.0f}, {p_harsh,0.469f}, {p_tame,0.048f}, {p_body,-9.0f}, {p_air,8.737f}, {p_highCut,20000.0f}, {p_width,1.739f}, {p_space,0.191f}, {p_smash,0.592f}, {p_patOn,1.0f}, {p_patSel,2.0f}, {p_patDepth,0.69f}, {p_hitBend,-2.0f}, {p_wash,1.0f}, {p_ringAmt,0.254f}, {p_ringNote,90.26f}, {p_ringInt,7.12f}, {p_ringTime,4.753f}, {p_thump,0.697f} } },
       { "155 BPM: Worm Study", { {p_scan,0.391f}, {p_size,96.186f}, {p_density,87.548f}, {p_jitter,0.058f}, {p_timing,0.18f}, {p_spray,0.4f}, {p_shape,0.096f}, {p_spread,0.732f}, {p_combTune,59.0f}, {p_combInt,15.9f}, {p_combFb,0.008f}, {p_combDamp,0.087f}, {p_combMix,0.341f}, {p_shiftMix,0.125f}, {p_drive,26.305f}, {p_fold,0.324f}, {p_crush,0.3f}, {p_gate,0.0f}, {p_xover,189.538f}, {p_lowDrive,4.178f}, {p_lowLevel,5.569f}, {p_sub,0.107f}, {p_highLevel,-5.678f}, {p_harsh,0.473f}, {p_tame,0.18f}, {p_body,-9.0f}, {p_air,11.814f}, {p_highCut,20000.0f}, {p_width,1.785f}, {p_space,0.198f}, {p_smash,0.386f}, {p_patOn,1.0f}, {p_patSel,6.0f}, {p_patDepth,0.818f}, {p_hitBend,3.0f}, {p_wash,0.696f}, {p_ringAmt,0.199f}, {p_ringNote,90.63f}, {p_ringInt,-8.07f}, {p_ringTime,1.138f}, {p_thump,1.0f}, {p_thumpNote,30.0f} } },
     };
+    // Extensions of the Study sounds; every added control starts from "off" in all earlier starting points.
+    auto extend = [&v] (const char* name, size_t base, std::vector<std::pair<int, float>> extra)
+    { Preset pr { name, v[base].values }; for (auto& e : extra) pr.values.push_back (e); v.push_back (pr); };
+    extend ("Glitch Bed (130 BPM)", 6, { {p_glitchOn,1},{p_glitchStep,8},{p_glitchSize,12},{p_glitchProb,0.35f},{p_glitchRev,0.2f},{p_glitchPitch,0},
+        {p_bedOn,1},{p_bedSplit,1800},{p_bedChop,0.15f},{p_carve,0.5f},{p_gate2,0.45f},{p_gate2Rate,13} });
+    extend ("Stutter Rain (150 BPM)", 8, { {p_glitchOn,1},{p_glitchStep,7},{p_glitchSize,13},{p_glitchProb,0.6f},{p_glitchRev,0.35f},{p_glitchPitch,7},
+        {p_bedOn,1},{p_bedSplit,2400},{p_bedChop,0.35f},{p_carve,0.3f},{p_gate2,0.3f},{p_gate2Rate,11} });
+    return v;
+    }();
     return list;
 }
 
@@ -70,6 +80,8 @@ inline void randomiseParams (float* p, Rng& r)
     pick (p_patSel, { 0, 1, 2, 3, 4, 5, 6, 7 });  pick (p_patRate, { 8, 10, 11, 11, 11, 12, 13 });  lin (p_patDepth, 0.7f, 1);
     p[p_hitBend] = r.uni() < 0.5f ? 0.0f : r.bi() * 5.0f;  low (p_wash, 0, 0.8f);
     low (p_ringAmt, 0, 0.8f);     pick (p_ringNote, { 64, 69, 71, 74, 76, 79, 83, 86 });  pick (p_ringInt, { -7.1f, -4.9f, -3.2f, 3.9f, 6.1f, 8.2f });  lg (p_ringTime, 0.3f, 5);
+    pick (p_glitchStep, { 4, 5, 7, 8 });  pick (p_glitchSize, { 8, 9, 11, 12, 13 });  lin (p_glitchProb, 0.1f, 0.7f);  lin (p_glitchRev, 0, 0.5f);  pick (p_glitchPitch, { 0, 0, 0, 5, 12 });
+    lg (p_bedSplit, 900, 3500);   lin (p_bedChop, 0, 0.6f);   lin (p_carve, 0, 0.7f);   lin (p_gate2, 0, 0.8f);   pick (p_gate2Rate, { 9, 11, 12, 13 });
     pick (p_scanLfoRate, { 1, 2, 3, 4, 5, 8 });        pick (p_scanLfoShape, { 0, 1, 2, 3, 5, 6 });       lin (p_scanLfoDepth, 0.05f, 0.7f);
     p[p_seed] = (float) (r.next() % 1000);
 }
@@ -78,7 +90,7 @@ inline bool isRandomised (int i)
 {
     return (i >= p_position && i <= p_spread) || (i >= p_combTune && i <= p_combMix) || (i >= p_shift && i <= p_gateRate)
         || i == p_combLfoRate || i == p_combLfoShape || i == p_combLfoDepth || i == p_scanLfoRate || i == p_scanLfoShape || i == p_scanLfoDepth || i == p_seed
-        || (i >= p_patSel && i <= p_ringTime);
+        || (i >= p_patSel && i <= p_ringTime) || (i >= p_glitchStep && i <= p_glitchPitch) || (i >= p_bedSplit && i <= p_gate2Rate);
 }
 
 // "Nudge": a small mutation around the current sound. Choice parameters stay put.
