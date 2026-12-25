@@ -10,6 +10,9 @@ struct Preset { const char* name; std::vector<std::pair<int, float>> values; };
 // Presets change the sound only; your sample selection, output level and drone state are left alone.
 inline bool presetKeeps (int i) { return i == p_selStart || i == p_selEnd || i == p_output || i == p_drone; }
 
+// Style group for the Starting points menu.
+inline const char* presetStyle (int index) { return index < 6 ? "Original" : index < 10 ? "Studies" : "Gated and glitchy"; }
+
 inline const std::vector<Preset>& factoryPresets()
 {
     static const std::vector<Preset> list = [] {

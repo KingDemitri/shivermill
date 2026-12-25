@@ -3,15 +3,84 @@ on: [push, workflow_dispatch]
 env:
   PLUGIN_VERSION: "4.0.${{ github.run_number }}"
 jobs:
-  tests:
+  linux:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev libfreetype-dev libfontconfig1-dev libasound2-dev xvfb openbox
       - name: Engine tests
         run: |
           mkdir -p out
           g++ -std=c++17 -O2 -Wall -Wextra tests/engine_test.cpp -o engine_test
           ./engine_test out
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSM_BUILD_TESTS=ON "-DPLUGIN_VERSION=${{ env.PLUGIN_VERSION }}"
+      - name: Build plugin and test programs
+        run: cmake --build build --target ShiverMill_VST3 host_test click_test --parallel 3
+      - name: Host test through the VST3
+        run: xvfb-run -a ./build/host_test_artefacts/Release/host_test build/ShiverMill_artefacts/Release/VST3/ShiverMill.vst3 out
+      - name: Click storm
+        run: xvfb-run -a -s "-screen 0 1920x1280x24" ./build/click_test_artefacts/Release/click_test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-vst3
+          path: build/ShiverMill_artefacts/Release/VST3/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-output
+          path: out/*.png
+          if-no-files-found: ignore
+  pluginval-linux:
+    needs: linux
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [1, 42, 9001]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-vst3
+          path: vst3
+      - name: Install system packages
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libfreetype-dev libfontconfig1-dev libasound2-dev xvfb openbox
+      - name: Fetch pluginval
+        run: |
+          curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip
+          unzip -q pluginval.zip
+          chmod +x pluginval
+      - name: Run pluginval at strictness 10
+        run: |
+          xvfb-run -a bash -c 'openbox & sleep 1; ./pluginval --strictness-level 10 --random-seed ${{ matrix.seed }} --validate-in-process vst3/ShiverMill.vst3'
+  vst3-validator-linux:
+    needs: linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-vst3
+          path: vst3
+      - name: Install system packages
+        run: sudo apt-get update && sudo apt-get install -y xvfb libx11-dev libxcb-util-dev libxcb-cursor-dev libxcb-keysyms1-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev
+      - uses: actions/cache@v4
+        id: sdkcache
+        with:
+          path: vst3sdk
+          key: vst3sdk-validator-linux-v1
+      - name: Build the Steinberg validator
+        if: steps.sdkcache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --recursive https://github.com/steinbergmedia/vst3sdk
+          mv vst3sdk/public.sdk/samples/vst-hosting/editorhost/CMakeLists.txt vst3sdk/public.sdk/samples/vst-hosting/editorhost/CMakeLists.txt.off
+          cmake -S vst3sdk -B vst3sdk/build -DCMAKE_BUILD_TYPE=Release -DSMTG_ENABLE_VST3_PLUGIN_EXAMPLES=OFF -DSMTG_ENABLE_VST3_HOSTING_EXAMPLES=ON -DSMTG_ENABLE_VSTGUI_SUPPORT=OFF
+          cmake --build vst3sdk/build --config Release --target validator --parallel 3
+      - name: Validate
+        run: |
+          xvfb-run -a vst3sdk/build/bin/Release/validator -e vst3/ShiverMill.vst3 | tee validator.log
+          grep -q " 0 tests failed" validator.log
   windows:
     runs-on: windows-latest
     steps:
@@ -22,6 +91,18 @@ jobs:
         with:
           name: ShiverMill-Windows-VST3_${{ env.PLUGIN_VERSION }}
           path: build/ShiverMill_artefacts/Release/
+      - name: Fetch pluginval
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pluginval
+      - name: Run pluginval at strictness 10
+        shell: pwsh
+        run: |
+          foreach ($seed in 1, 42, 9001) {
+            $p = Start-Process -FilePath "$PWD\pluginval\pluginval.exe" -NoNewWindow -Wait -PassThru -ArgumentList @('--strictness-level', '10', '--random-seed', "$seed", '--validate-in-process', "$PWD\build\ShiverMill_artefacts\Release\VST3\ShiverMill.vst3")
+            if ($p.ExitCode -ne 0) { throw "pluginval failed with seed $seed (exit $($p.ExitCode))" }
+          }
   macos:
     runs-on: macos-latest
     steps:

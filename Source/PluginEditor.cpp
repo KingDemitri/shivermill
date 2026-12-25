@@ -371,7 +371,7 @@ ShiverMillEditor::ShiverMillEditor (ShiverMillProcessor& p)
 
     for (juce::Component* c : { (juce::Component*) &wave, (juce::Component*) &drone, (juce::Component*) &keyTrack, (juce::Component*) &monoLow,
                                 (juce::Component*) &combLfoOn, (juce::Component*) &scanLfoOn, (juce::Component*) &gateRate, (juce::Component*) &combLfoRate,
-                                (juce::Component*) &combLfoShape, (juce::Component*) &scanLfoRate, (juce::Component*) &scanLfoShape, (juce::Component*) &presets,
+                                (juce::Component*) &combLfoShape, (juce::Component*) &scanLfoRate, (juce::Component*) &scanLfoShape, (juce::Component*) &presetsButton,
                                 (juce::Component*) &patOn, (juce::Component*) &patSel, (juce::Component*) &patRate,
                                 (juce::Component*) &glitchOn, (juce::Component*) &bedOn, (juce::Component*) &glitchStep, (juce::Component*) &glitchSize, (juce::Component*) &gate2Rate, (juce::Component*) &subFollow })
         content.addAndMakeVisible (c);
@@ -400,15 +400,8 @@ ShiverMillEditor::ShiverMillEditor (ShiverMillProcessor& p)
     zoomSelButton.onClick = [this] { wave.zoomToSelection(); };
     zoomAllButton.onClick = [this] { wave.showAll(); };
 
-    presets.setTextWhenNothingSelected ("Starting points...");
-    refreshPresetList();
-    presets.onChange = [this]
-    {
-        const int id = presets.getSelectedId();
-        if (id > 0 && id < 1000) proc.loadPreset (id - 1);
-        else if (id >= 1000) { const auto names = proc.userPresetNames(); if (id - 1000 < names.size()) proc.loadPresetFile (ShiverMillProcessor::presetsFolder().getChildFile (names[id - 1000] + ".smpreset")); }
-        presets.setSelectedId (0, juce::dontSendNotification);
-    };
+    presetsButton.setTooltip ("Starting points: grouped by style, plus your own saved presets.");
+    presetsButton.onClick = [this] { startingPointsMenu(); };
 
     {   // hover help is remembered between sessions (default on)
         bool on = true;
@@ -460,16 +453,31 @@ bool ShiverMillEditor::keyPressed (const juce::KeyPress& k)
     return false;
 }
 
-void ShiverMillEditor::refreshPresetList()
+void ShiverMillEditor::startingPointsMenu()
 {
-    presets.clear (juce::dontSendNotification);
-    int n = 1; for (const auto& pr : factoryPresets()) presets.addItem (pr.name, n++);
+    juce::PopupMenu m;
+    const auto& list = factoryPresets();
+    for (const char* style : { "Original", "Studies", "Gated and glitchy" })
+    {
+        juce::PopupMenu sub;
+        for (int i = 0; i < (int) list.size(); ++i) if (std::string (presetStyle (i)) == style) sub.addItem (i + 1, list[(size_t) i].name);
+        m.addSubMenu (style, sub);
+    }
     const auto names = proc.userPresetNames();
     if (names.size() > 0)
     {
-        presets.addSeparator(); presets.addSectionHeading ("My presets");
-        for (int i = 0; i < names.size(); ++i) presets.addItem (names[i], 1000 + i);
+        juce::PopupMenu mine;
+        for (int i = 0; i < names.size(); ++i) mine.addItem (1000 + i, names[i]);
+        m.addSubMenu ("My presets", mine);
     }
+    juce::Component::SafePointer<ShiverMillEditor> safe (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&presetsButton),
+                     [safe] (int id)
+                     {
+                         if (safe == nullptr || id <= 0) return;
+                         if (id < 1000) safe->proc.loadPreset (id - 1);
+                         else { const auto names = safe->proc.userPresetNames(); if (id - 1000 < names.size()) safe->proc.loadPresetFile (ShiverMillProcessor::presetsFolder().getChildFile (names[id - 1000] + ".smpreset")); }
+                     });
 }
 
 void ShiverMillEditor::presetMenu()
@@ -504,7 +512,7 @@ void ShiverMillEditor::chooseExportPreset()
                               auto f = fc.getResult(); if (! f.hasFileExtension ("smpreset")) f = f.withFileExtension ("smpreset");
                               const bool ok = safe->proc.exportPresetFile (f, f.getFileNameWithoutExtension());
                               safe->message = ok ? "Saved " + f.getFileNameWithoutExtension() : "Couldn't save that preset";
-                              safe->refreshPresetList(); safe->content.repaint();
+                              safe->content.repaint();
                           });
 }
 
@@ -525,7 +533,7 @@ void ShiverMillEditor::chooseImportPresets()
 void ShiverMillEditor::importPresets (const juce::StringArray& paths)
 {
     juce::String msg; proc.importPresetFiles (paths, msg);
-    message = msg; refreshPresetList(); content.repaint();
+    message = msg; content.repaint();
 }
 
 void ShiverMillEditor::paint (juce::Graphics& g) { g.fillAll (ui::bg); }
@@ -542,7 +550,7 @@ void ShiverMillEditor::layout()
 {
     loadButton.setBounds (196, 14, 108, 28);
     helpButton.setBounds (158, 14, 28, 28);
-    presets.setBounds (312, 14, 180, 28);
+    presetsButton.setBounds (312, 14, 180, 28);
     fileButton.setBounds (496, 14, 28, 28);
     drone.setBounds (530, 14, 76, 28);
     randomButton.setBounds (636, 12, 130, 32);
@@ -660,6 +668,7 @@ void ShiverMillEditor::timerCallback()
 
 void ShiverMillEditor::chooseFile()
 {
+    if (! fileDialogsEnabled) return;
     chooser = std::make_unique<juce::FileChooser> ("Choose a sound source", juce::File(), proc.wildcard());
     juce::Component::SafePointer<ShiverMillEditor> safe (this);
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,

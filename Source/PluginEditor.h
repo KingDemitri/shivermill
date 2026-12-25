@@ -115,7 +115,7 @@ private:
     void presetMenu();
     void chooseImportPresets();
     void chooseExportPreset();
-    void refreshPresetList();
+    void startingPointsMenu();
     void importPresets (const juce::StringArray&);
     void layout();
     void chooseFile();
@@ -134,7 +134,7 @@ private:
                      sizeButton { "SIZE" }, zoomSelButton { "ZOOM SEL" }, zoomAllButton { "SHOW ALL" },
                      helpButton { "?" }, fileButton { "..." };
     ArrowButton undoButton { false }, redoButton { true };
-    juce::ComboBox presets;
+    juce::TextButton presetsButton { "STARTING POINTS" };
     Toggle drone, keyTrack, monoLow, combLfoOn, scanLfoOn, patOn, glitchOn, bedOn;
     Choice gateRate, combLfoRate, combLfoShape, scanLfoRate, scanLfoShape, patSel, patRate, glitchStep, glitchSize, gate2Rate, subFollow;
     juce::OwnedArray<Knob> knobs;

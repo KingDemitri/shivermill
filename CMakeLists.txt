@@ -67,4 +67,12 @@ if(SM_BUILD_TESTS)
   target_compile_definitions(host_test PRIVATE ${SM_DEFS} JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1)
   target_link_libraries(host_test PRIVATE juce::juce_audio_processors juce::juce_audio_formats juce::juce_gui_basics
                                           juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+
+  if(UNIX AND NOT APPLE)
+    juce_add_console_app(click_test PRODUCT_NAME "click_test")
+    target_sources(click_test PRIVATE tests/click_test.cpp tests/x11_atoms.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
+    target_compile_definitions(click_test PRIVATE ${SM_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1)
+    target_link_libraries(click_test PRIVATE X11 juce::juce_audio_processors juce::juce_audio_formats juce::juce_gui_basics
+                                             juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+  endif()
 endif()
