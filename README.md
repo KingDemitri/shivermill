@@ -6,13 +6,22 @@ twin tuned combs, a frequency shifter, drive, wavefold, bit crush, downsample an
 
 ## What's new in v4
 
-All new controls start switched off, so every older sound and preset renders exactly as it did in v3 (checked bit for bit).
+All new controls start switched off or neutral, so every older sound and preset renders exactly as it did in v3 (checked bit for bit).
 
 - **Glitch** (bottom-left panel): tempo-synced stutter and buffer repeat on the mangled bands only. The low end is never glitched. `STEP` is how often it decides whether to start a repeat, `SIZE` is the length of the slice that repeats, `CHANCE` is how likely each step is to repeat, `REVERSE` and `PITCH` add backwards and pitched repeats, `MIX` is how completely a repeat replaces the live sound. The choices depend only on the Seed and the song position, so a bounce repeats exactly.
-- **Bed split**: splits the mangled band at `SPLIT` so the lower part (the bed) can stay steadier than the top. `BED CHOP` sets how much of the gates and pattern cuts also reach the bed. `CARVE` ducks the bed whenever the top hits, which opens space.
+- **Bed split**: splits the mangled band at `SPLIT` so the lower part (the bed) can differ from the top. `BED CHOP` sets how much of the gates and pattern cuts also reach the bed. `CARVE` ducks the bed whenever the top hits.
+- **Separation row**: `BED LEVEL`, `BED WIDTH` and `TOP WIDTH` set the bed and the top apart in volume and stereo width (needs `BED SPLIT` on).
+- **Sub Follow**: makes the Sub knob's sine move with the sound. `Rhythm` gates it with the pattern and gates, `Level` rides the grain loudness, `Pitch` follows the comb's pitch movement (LFO sweeps and hit bends). `FOLLOW AMT` sets how strongly.
 - **Gate B**: a second gate with its own rate that stacks on the first, for layered rhythms (for example 1/16 with 1/32).
-- Two new starting points, **Glitch Bed (130 BPM)** and **Stutter Rain (150 BPM)**.
-- Randomize, Nudge and Undo know about the new controls. The window is taller (the shape is still locked, everything scales together).
+- **Starting points**: Glitch Bed, Stutter Rain, and three gated, separated layers named by what they do: Gate Weave (120 BPM), Loose Grid (87 BPM) and Held Wash (92 BPM). Gate Weave and Loose Grid were tuned against measurements of dense gated mixes (band balance, stereo width per band, how hard each band is gated, gate rates).
+
+### Quality-of-life
+- **`?` button** (top left) turns the hover help on or off and remembers it.
+- **Undo and redo arrows** with Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y. Knob moves, Randomize, Nudge and presets are all steps.
+- **Presets**: the `...` button next to Starting points saves, imports and exports `.smpreset` files (parameters only, never your sound). Presets saved in `Documents/ShiverMill/Presets` appear under "My presets". Dropping `.smpreset` files on the window imports them.
+- On/off switches are now proper Off/On parameters (this fixes saved-state restore checks in some hosts). Saved projects still load.
+- Downloads carry a version number (`ShiverMill-Windows-VST3_4.0.N`) and the plugin reports the same number to your DAW.
+- The window is taller (the shape is still locked, everything scales together).
 
 ## Build it
 

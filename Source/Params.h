@@ -87,7 +87,12 @@ enum Kind { kFloat, kBool, kChoice };
  X(bedChop,    "Bed Chop",          0,     1,     0.25, 0,    0,     kFloat,  "") \
  X(carve,      "Carve",             0,     1,     0,    0,    0,     kFloat,  "") \
  X(gate2,      "Gate B Depth",      0,     1,     0,    0,    0,     kFloat,  "") \
- X(gate2Rate,  "Gate B Rate",       0,     14,    13,   0,    1,     kChoice, "")
+ X(gate2Rate,  "Gate B Rate",       0,     14,    13,   0,    1,     kChoice, "") \
+ X(bedLevel,   "Bed Level",         -24,   12,    0,    0,    0.1,   kFloat,  "dB") \
+ X(bedWidth,   "Bed Width",         0,     2,     1,    0,    0,     kFloat,  "") \
+ X(topWidth,   "Top Width",         0,     2,     1,    0,    0,     kFloat,  "") \
+ X(subFollow,  "Sub Follow",        0,     3,     0,    0,    1,     kChoice, "") \
+ X(subFollowAmt,"Sub Follow Amount",0,     1,     1,    0,    0,     kFloat,  "")
 
 enum ParamId {
 #define SM_E(id,...) p_##id,
@@ -111,5 +116,6 @@ inline const double kDivBeats[15] = { 32, 16, 8, 4, 2, 1, 2.0/3, .75, .5, 1.0/3,
 inline const char* const kPatternNames[8] = { "Broken Wire","Lurch","Three Three Two","Roll Out","Half Weight","Stutter","Sparse Alarm","From Seed" };
 inline const char* const kPatternHi[7] = { "Xx..x.Xx..xX.x..", "X.....xxX...x.x.", "X..x..x.X..x..x.", "x.x.x.x.Xx.xXXXX", "xxxxxx..XXxx....", "XXX.XX..X.XXX.X.", "X...........xX.." };
 inline const char* const kPatternLo[7] = { "k.....k...k.....", "k..k......k..k..", "k..k..k.k..k..k.", "k.......k.....kk", "k.........k.....", "k....k..k.......", "k.........k....." };
+inline const char* const kSubFollowNames[4] = { "Off","Rhythm","Level","Pitch" };
 inline const char* const kShapeNames[7] = { "Sine","Triangle","Saw Up","Saw Down","Square","Steps (S&H)","Drift" };
 }

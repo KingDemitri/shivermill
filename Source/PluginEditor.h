@@ -1,5 +1,6 @@
 #pragma once
 #include "PluginProcessor.h"
+#include <map>
 
 namespace ui
 {
@@ -15,6 +16,16 @@ public:
     void drawButtonBackground (juce::Graphics&, juce::Button&, const juce::Colour&, bool, bool) override;
     juce::Font getTextButtonFont (juce::TextButton&, int) override;
     juce::Font getComboBoxFont (juce::ComboBox&) override;
+};
+
+// Every control registers its help text here; the tests fail if a parameter has none.
+std::map<int, juce::String>& helpTable();
+
+struct ArrowButton : juce::Button
+{
+    explicit ArrowButton (bool redoArrow) : juce::Button (redoArrow ? "Redo" : "Undo"), isRedo (redoArrow) {}
+    void paintButton (juce::Graphics&, bool over, bool down) override;
+    bool isRedo;
 };
 
 struct Knob : juce::Component
@@ -72,7 +83,7 @@ private:
 class ShiverMillEditor : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
-    static constexpr int kW = 1100, kH = 980;
+    static constexpr int kW = 1100, kH = 1104;
 
     explicit ShiverMillEditor (ShiverMillProcessor&);
     ~ShiverMillEditor() override;
@@ -80,17 +91,32 @@ public:
     void resized() override;
     bool isInterestedInFileDrag (const juce::StringArray&) override { return true; }
     void filesDropped (const juce::StringArray&, int, int) override;
+    void fileDragEnter (const juce::StringArray&, int, int) override { dragOver = true; content.repaint(); }
+    void fileDragExit (const juce::StringArray&) override { dragOver = false; content.repaint(); }
+    bool keyPressed (const juce::KeyPress&) override;
+    void mouseDown (const juce::MouseEvent&) override { proc.noteUserActivity(); }
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override { proc.noteUserActivity(); }
+    static inline bool fileDialogsEnabled = true;     // the test app switches OS dialogs off
+    bool helpIsOn() const { return tooltips != nullptr; }
 
 private:
     struct Content : juce::Component
     {
         explicit Content (ShiverMillEditor& e) : owner (e) {}
         void paint (juce::Graphics& g) override { owner.paintContent (g); }
+        void paintOverChildren (juce::Graphics& g) override { owner.paintOver (g); }
         ShiverMillEditor& owner;
     };
 
     void timerCallback() override;
     void paintContent (juce::Graphics&);
+    void paintOver (juce::Graphics&);
+    void setHelpOn (bool);
+    void presetMenu();
+    void chooseImportPresets();
+    void chooseExportPreset();
+    void refreshPresetList();
+    void importPresets (const juce::StringArray&);
     void layout();
     void chooseFile();
     void load (const juce::File&);
@@ -100,13 +126,17 @@ private:
     Look look;
     Content content { *this };
     Waveform wave;
-    juce::TooltipWindow tooltips { nullptr, 600 };
+    std::unique_ptr<juce::TooltipWindow> tooltips;
+    bool dragOver = false;
+    int tickCount = 0;
 
-    juce::TextButton loadButton { "LOAD SOUND" }, randomButton { "RANDOMIZE" }, nudgeButton { "NUDGE" }, undoButton { "UNDO" },
-                     sizeButton { "SIZE" }, zoomSelButton { "ZOOM SEL" }, zoomAllButton { "SHOW ALL" };
+    juce::TextButton loadButton { "LOAD SOUND" }, randomButton { "RANDOMIZE" }, nudgeButton { "NUDGE" },
+                     sizeButton { "SIZE" }, zoomSelButton { "ZOOM SEL" }, zoomAllButton { "SHOW ALL" },
+                     helpButton { "?" }, fileButton { "..." };
+    ArrowButton undoButton { false }, redoButton { true };
     juce::ComboBox presets;
     Toggle drone, keyTrack, monoLow, combLfoOn, scanLfoOn, patOn, glitchOn, bedOn;
-    Choice gateRate, combLfoRate, combLfoShape, scanLfoRate, scanLfoShape, patSel, patRate, glitchStep, glitchSize, gate2Rate;
+    Choice gateRate, combLfoRate, combLfoShape, scanLfoRate, scanLfoShape, patSel, patRate, glitchStep, glitchSize, gate2Rate, subFollow;
     juce::OwnedArray<Knob> knobs;
     std::unique_ptr<juce::FileChooser> chooser;
     juce::String message;

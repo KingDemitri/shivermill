@@ -180,6 +180,7 @@ public:
         reverb.reset();
         for (auto& c : rings) for (auto& k : c) k.reset();
         washHp.reset(); noise.seed (12345u); lastStep = INT64_MIN; stepValue = 1; patGain = 1; bendEnv = 0; thumpT = 10.0; thumpPhase = 0; hiEnv = 0; ringDelaySm = false; uiStep.store (-1);
+        bedLvSm = 1; bedWSm = 1; topWSm = 1; sfFast = 0; sfSlow = 0; subNoteSm = 36; subFollowPrev = 0;
         gW = 0; gFilled = 0; gActive = false; gLastStep = INT64_MIN; gGain = 0; gateSm2 = 1; carveEnv = 0; bedSplitSm = 1800; bedLp.reset(); bedLp2.reset();
         for (auto& b : gbuf) std::fill (b.begin(), b.end(), 0.0f);
         for (auto& s : shifter) s.reset();
@@ -415,6 +416,9 @@ private:
         bedSplitSm += 0.25f * (p[p_bedSplit] - bedSplitSm);
         if (bedOn) { bedLp.lowpass (bedSplitSm, 0.70710678, sr); copyCoeffs (bedLp2, bedLp); } else { bedLp.reset(); bedLp2.reset(); }
         const float bedChop = p[p_bedChop], carveAmt = p[p_carve];
+        bedLvSm += 0.25f * (dbToGain (p[p_bedLevel]) - bedLvSm);
+        bedWSm += 0.25f * (p[p_bedWidth] - bedWSm);
+        topWSm += 0.25f * (p[p_topWidth] - topWSm);
         const float carveAtk = 1.0f - (float) std::exp (-1.0 / (0.002 * sr)), carveRel = 1.0f - (float) std::exp (-1.0 / (0.12 * sr));
         const double gate2Beats = kDivBeats[(int) p[p_gate2Rate]];
         const float gate2Depth = p[p_gate2];
@@ -459,7 +463,25 @@ private:
         const float holdInc = (float) std::min (1.0, (48000.0 / sr) / (1.0 + std::pow (p[p_downs], 2.0f) * 40.0));
         const bool downsOn = p[p_downs] > 0.001f;
         const double gateBeats = kDivBeats[(int) p[p_gateRate]];
-        const float subInc = noteToHz ((float) lastNote - 24.0f + bend) / (float) sr;
+        // Sub Follow: 0 off, 1 rhythm (gated with the top), 2 level (rides the grain loudness), 3 pitch (follows the comb note)
+        const int subMode = (int) p[p_subFollow];
+        const float subAmt = p[p_subFollowAmt];
+        const float subNoteHeld = (float) lastNote - 24.0f + bend;
+        float subNoteNow = subNoteHeld;
+        if (subMode == 3)
+        {
+            // the sub follows the comb's pitch MOVEMENT (LFO sweeps and hit bends), not its fixed tuning
+            float combBase = p[p_combTune];
+            if (p[p_keyTrack] > 0.5f) combBase += (float) (lastNote - 60) + bend;
+            const float target = clampf (subNoteHeld + subAmt * (combNote - combBase), 12.0f, 72.0f);
+            if (subFollowPrev != 3) subNoteSm = target;
+            subNoteSm += (1.0f - (float) std::exp (-(double) n / (0.06 * sr))) * (target - subNoteSm);
+            subNoteNow = subNoteSm;
+        }
+        subFollowPrev = subMode;
+        const float sfAtk = 1.0f - (float) std::exp (-1.0 / (0.005 * sr)), sfRel = 1.0f - (float) std::exp (-1.0 / (0.06 * sr));
+        const float sfSlowRel = 1.0f - (float) std::exp (-1.0 / (1.5 * sr));
+        const float subInc = noteToHz (subNoteNow) / (float) sr;
         const float compAtk = 1.0f - (float) std::exp (-1.0 / (0.003 * sr)), compRel = 1.0f - (float) std::exp (-1.0 / (0.09 * sr));
         const float limRel = 1.0f - (float) std::exp (-1.0 / (0.08 * sr));
         const float dcR = 1.0f - (float) (2*kPi*8.0/sr);
@@ -480,7 +502,16 @@ private:
             const float envTarget = std::min (1.0f, envSum[i]);
             subEnv += 0.002f * (envTarget - subEnv);
             subPhase += subInc; subPhase -= std::floor (subPhase);
-            const float subS = (float) std::sin (2*kPi*subPhase) * subEnv * q[10] * 0.5f;
+            float subGain = 1.0f;
+            if (subMode == 1) subGain = 1.0f - subAmt * (1.0f - clampf (patGain * gateSm * gateSm2, 0.0f, 1.0f));
+            else if (subMode == 2)
+            {
+                const float lv = std::max (std::abs (in[0]), std::abs (in[1]));
+                sfFast += (lv > sfFast ? sfAtk : sfRel) * (lv - sfFast);
+                sfSlow += (sfFast > sfSlow ? sfAtk : sfSlowRel) * (sfFast - sfSlow);
+                subGain = 1.0f - subAmt * (1.0f - clampf (sfFast / (sfSlow + 1.0e-6f), 0.0f, 1.0f));
+            }
+            const float subS = (float) std::sin (2*kPi*subPhase) * subEnv * q[10] * 0.5f * subGain;
 
             // ---- thump: pitched-drop sine fired by the pattern's low lane ----
             float thumpS = 0;
@@ -556,7 +587,9 @@ private:
                 // The bed (below the split) follows the gates only as much as Bed Chop says, and ducks under hits in the top.
                 const float bedG2 = 1.0f - (1.0f - gateAll) * bedChop;
                 const float duck = 1.0f - 0.8f * carveAmt * std::min (1.0f, carveEnv * 3.0f);
-                for (int c = 0; c < 2; ++c) high[c] = bedP[c] * bedG2 * duck + topP[c] * gateAll;
+                if (std::abs (bedWSm - 1.0f) > 1.0e-6f) { const float mm = 0.5f * (bedP[0] + bedP[1]), sd = 0.5f * (bedP[0] - bedP[1]) * bedWSm; bedP[0] = mm + sd; bedP[1] = mm - sd; }
+                if (std::abs (topWSm - 1.0f) > 1.0e-6f) { const float mm = 0.5f * (topP[0] + topP[1]), sd = 0.5f * (topP[0] - topP[1]) * topWSm; topP[0] = mm + sd; topP[1] = mm - sd; }
+                for (int c = 0; c < 2; ++c) high[c] = bedP[c] * bedG2 * duck * bedLvSm + topP[c] * gateAll;
                 const float td = std::max (std::abs (topP[0]), std::abs (topP[1]));
                 carveEnv += (td > carveEnv ? carveAtk : carveRel) * (td - carveEnv);
             }
@@ -668,6 +701,7 @@ private:
     Biquad xlp1, xlp2, xhp1, xhp2, bite, bodyEq, airEq, hp, lpf, tameHp;
     Comb combs[2][2]; FreqShifter shifter[2]; AdaaTanh sat[2], satLow[2], satPost[2]; AdaaFold folder[2]; Reverb reverb;
     std::vector<float> gbuf[2]; int gSize = 4096; int64_t gW = 0, gStart = 0, gLastStep = INT64_MIN; int gFilled = 0, gLenA = 64; bool gActive = false, gRev = false;
+    float bedLvSm = 1, bedWSm = 1, topWSm = 1, sfFast = 0, sfSlow = 0, subNoteSm = 36; int subFollowPrev = 0;
     double gPos = 0, gInc = 1; float gGain = 0, gateSm2 = 1, carveEnv = 0, bedSplitSm = 1800; Biquad bedLp, bedLp2;
     Comb rings[2][2]; Biquad washHp; Rng noise; int64_t lastStep = INT64_MIN; int stepValue = 1; bool ringDelaySm = false;
     float patGain = 1, washSm = 0, bendEnv = 0, hiEnv = 0, thumpLevel = 0, ringD[2] = {}; double thumpT = 10.0, thumpPhase = 0;

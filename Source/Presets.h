@@ -45,6 +45,29 @@ inline const std::vector<Preset>& factoryPresets()
         {p_bedOn,1},{p_bedSplit,1800},{p_bedChop,0.15f},{p_carve,0.5f},{p_gate2,0.45f},{p_gate2Rate,13} });
     extend ("Stutter Rain (150 BPM)", 8, { {p_glitchOn,1},{p_glitchStep,7},{p_glitchSize,13},{p_glitchProb,0.6f},{p_glitchRev,0.35f},{p_glitchPitch,7},
         {p_bedOn,1},{p_bedSplit,2400},{p_bedChop,0.35f},{p_carve,0.3f},{p_gate2,0.3f},{p_gate2Rate,11} });
+    // Starting points for gated, glitchy, tightly separated layers. Named by what they do. Measured against
+    // dense stereo mixes with a hard-gated top, a steadier centred middle and a near-mono sub (see README).
+    extend ("Gate Weave (120 BPM)", 0, { {p_scan,0.62f},{p_size,120.0f},{p_density,90.0f},{p_shape,0.3f},{p_spread,0.8f},
+        {p_combTune,62.0f},{p_combInt,12.1f},{p_combFb,0.8f},{p_combDamp,0.35f},{p_combMix,0.32f},{p_shiftMix,0.2f},{p_drive,14.0f},{p_fold,0.4f},{p_crush,0.05f},
+        {p_gate,0.895f},{p_gateRate,11},{p_gate2,1.0f},{p_gate2Rate,13},
+        {p_xover,150.0f},{p_lowDrive,8.0f},{p_sub,0.314f},{p_subFollow,1},{p_subFollowAmt,1.0f},{p_harsh,0.1f},{p_body,-5.591f},{p_air,4.746f},{p_width,1.016f},{p_space,0.25f},{p_smash,0.455f},
+        {p_patOn,1},{p_patSel,5},{p_patRate,8},{p_patDepth,0.864f},{p_hitBend,0.8f},{p_wash,0.35f},{p_thump,0.969f},{p_thumpNote,33.0f},
+        {p_glitchOn,1},{p_glitchStep,5},{p_glitchSize,11},{p_glitchProb,0.233f},{p_glitchRev,0.25f},{p_glitchPitch,0},
+        {p_bedOn,1},{p_bedSplit,1800},{p_bedChop,0.222f},{p_carve,0.532f},{p_bedWidth,1.221f},{p_topWidth,1.046f}, {p_lowLevel,-19.704f}, {p_highLevel,3.837f}, {p_bedLevel,-2.622f} });
+    extend ("Loose Grid (87 BPM)", 0, { {p_scan,-0.5f},{p_size,90.0f},{p_density,100.0f},{p_shape,0.2f},{p_spread,0.9f},
+        {p_combTune,59.0f},{p_combInt,7.05f},{p_combFb,0.75f},{p_combDamp,0.3f},{p_combMix,0.3f},{p_shiftMix,0.25f},{p_drive,12.0f},{p_fold,0.3f},{p_crush,0.1f},
+        {p_gate,0.782f},{p_gateRate,13},{p_gate2,0.55f},{p_gate2Rate,9},
+        {p_xover,140.0f},{p_lowDrive,6.0f},{p_sub,0.653f},{p_subFollow,2},{p_subFollowAmt,0.8f},{p_harsh,0.302f},{p_body,-3.746f},{p_air,4.337f},{p_width,1.0f},{p_space,0.3f},{p_smash,0.21f},
+        {p_patOn,0},{p_wash,0.0f},
+        {p_glitchOn,1},{p_glitchStep,8},{p_glitchSize,12},{p_glitchProb,0.379f},{p_glitchRev,0.3f},{p_glitchPitch,5},
+        {p_bedOn,1},{p_bedSplit,1400},{p_bedChop,0.248f},{p_carve,0.421f},{p_bedWidth,1.4f},{p_topWidth,0.686f}, {p_lowLevel,-7.000f}, {p_highLevel,9.420f}, {p_bedLevel,1.714f} });
+    extend ("Held Wash (92 BPM)", 0, { {p_scan,0.2f},{p_size,200.0f},{p_density,70.0f},{p_shape,0.4f},{p_spread,1.0f},
+        {p_combTune,55.0f},{p_combInt,12.1f},{p_combFb,0.7f},{p_combDamp,0.5f},{p_combMix,0.25f},{p_drive,8.0f},
+        {p_gate,0.25f},{p_gateRate,8},{p_gate2,0.0f},
+        {p_xover,130.0f},{p_lowDrive,5.0f},{p_lowLevel,-12.0f},{p_highLevel,8.0f},{p_sub,0.25f},{p_subFollow,3},{p_subFollowAmt,1.0f},{p_harsh,0.1f},{p_air,4.0f},{p_width,1.0f},{p_space,0.5f},{p_smash,0.3f},
+        {p_combLfoOn,1},{p_combLfoRate,4},{p_combLfoShape,0},{p_combLfoDepth,5.0f},
+        {p_glitchOn,1},{p_glitchStep,4},{p_glitchSize,8},{p_glitchProb,0.12f},{p_glitchRev,0.4f},{p_glitchPitch,7},
+        {p_bedOn,1},{p_bedSplit,2200},{p_bedChop,0.5f},{p_carve,0.25f},{p_bedWidth,0.5f},{p_topWidth,1.8f} });
     return v;
     }();
     return list;

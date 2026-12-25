@@ -41,12 +41,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout ShiverMillProcessor::createL
         const auto& d = kParams[i];
         const juce::ParameterID pid (d.id, 1);
         if (d.kind == kBool)
-            layout.add (std::make_unique<juce::AudioParameterBool> (pid, d.name, d.def > 0.5f));
+            layout.add (std::make_unique<juce::AudioParameterChoice> (pid, d.name, juce::StringArray { "Off", "On" }, d.def > 0.5f ? 1 : 0));
         else if (d.kind == kChoice)
         {
             juce::StringArray c;
             if (i == p_patSel) for (auto* s : kPatternNames) c.add (s);
             else if (i == p_combLfoShape || i == p_scanLfoShape) for (auto* s : kShapeNames) c.add (s);
+            else if (i == p_subFollow) for (auto* s : kSubFollowNames) c.add (s);
             else for (auto* s : kDivNames) c.add (s);
             layout.add (std::make_unique<juce::AudioParameterChoice> (pid, d.name, c, (int) d.def));
         }
@@ -219,24 +220,133 @@ void ShiverMillProcessor::setParamWithGesture (int id, float v)
 
 void ShiverMillProcessor::commit (const float* v) { for (int i = 0; i < kNumParams; ++i) setParamWithGesture (i, v[i]); }
 
+void ShiverMillProcessor::markBaseline() { snapshot (baseline.data()); lastTick = baseline; baselineSet = true; userTouched = false; steadyTicks = 0; }
+
 void ShiverMillProcessor::pushUndo()
 {
-    std::array<float, kNumParams> a {}; snapshot (a.data());
-    history.push_back (a);
-    if (history.size() > 64) history.pop_front();
+    captureTick (false);   // a knob move that is still settling becomes its own step first
+    Step st { {}, true }; snapshot (st.a.data());
+    history.push_back (st);
+    if (history.size() > 400) history.pop_front();
+    redoSteps.clear();
 }
 
-void ShiverMillProcessor::randomise() { pushUndo(); float p[kNumParams]; snapshot (p); randomiseParams (p, uiRng); commit (p); }
-void ShiverMillProcessor::nudge()     { pushUndo(); float p[kNumParams]; snapshot (p); nudgeParams (p, uiRng);     commit (p); }
-void ShiverMillProcessor::loadPreset (int i) { pushUndo(); float p[kNumParams]; snapshot (p); applyPreset (i, p); commit (p); }
+void ShiverMillProcessor::randomise() { pushUndo(); float p[kNumParams]; snapshot (p); randomiseParams (p, uiRng); commit (p); markBaseline(); }
+void ShiverMillProcessor::nudge()     { pushUndo(); float p[kNumParams]; snapshot (p); nudgeParams (p, uiRng);     commit (p); markBaseline(); }
+void ShiverMillProcessor::loadPreset (int i) { pushUndo(); float p[kNumParams]; snapshot (p); applyPreset (i, p); commit (p); markBaseline(); }
+
+// Knob and slider moves by the user become undo steps once they have settled and no mouse button is down.
+// Host automation only moves the baseline, so it never creates a step.
+void ShiverMillProcessor::captureTick (bool mouseDown)
+{
+    std::array<float, kNumParams> cur {}; snapshot (cur.data());
+    if (! baselineSet) { baseline = cur; lastTick = cur; baselineSet = true; return; }
+    if (cur == baseline) { steadyTicks = 0; lastTick = cur; return; }
+    if (! userTouched) { baseline = cur; lastTick = cur; steadyTicks = 0; return; }
+    steadyTicks = (cur == lastTick) ? steadyTicks + 1 : 0;
+    lastTick = cur;
+    if (steadyTicks >= 2 && ! mouseDown)
+    {
+        history.push_back ({ baseline, false });
+        if (history.size() > 400) history.pop_front();
+        redoSteps.clear();
+        baseline = cur; userTouched = false; steadyTicks = 0;
+    }
+}
 
 void ShiverMillProcessor::undo()
 {
+    captureTick (false);
+    { std::array<float, kNumParams> cur {}; snapshot (cur.data());
+      if (baselineSet && cur != baseline && userTouched) { history.push_back ({ baseline, false }); baseline = cur; } }
     if (history.empty()) return;
-    auto a = history.back(); history.pop_back();
-    float now[kNumParams]; snapshot (now);
-    for (int i = 0; i < kNumParams; ++i) if (presetKeeps (i)) a[(size_t) i] = now[i];
-    commit (a.data());
+    auto st = history.back(); history.pop_back();
+    Step now { {}, st.bulk }; snapshot (now.a.data());
+    redoSteps.push_back (now);
+    if (st.bulk) for (int i = 0; i < kNumParams; ++i) if (presetKeeps (i)) st.a[(size_t) i] = now.a[(size_t) i];
+    commit (st.a.data());
+    markBaseline();
+}
+
+void ShiverMillProcessor::redo()
+{
+    if (redoSteps.empty()) return;
+    auto st = redoSteps.back(); redoSteps.pop_back();
+    Step prev { {}, st.bulk }; snapshot (prev.a.data());
+    history.push_back (prev);
+    commit (st.a.data());
+    markBaseline();
+}
+
+//==============================================================================
+// Preset files
+juce::File ShiverMillProcessor::presetsFolder()
+{
+    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("ShiverMill").getChildFile ("Presets");
+}
+
+juce::StringArray ShiverMillProcessor::userPresetNames() const
+{
+    juce::StringArray names;
+    auto files = presetsFolder().findChildFiles (juce::File::findFiles, false, "*.smpreset");
+    files.sort();
+    for (auto& f : files) names.add (f.getFileNameWithoutExtension());
+    return names;
+}
+
+bool ShiverMillProcessor::exportPresetFile (const juce::File& dest, const juce::String& name)
+{
+    juce::XmlElement root ("ShiverMillPreset");
+    root.setAttribute ("plugin", "ShiverMill"); root.setAttribute ("version", 1); root.setAttribute ("name", name);
+    for (int i = 0; i < kNumParams; ++i)
+    {
+        if (i == p_selStart || i == p_selEnd) continue;    // these belong to the sound source, not the preset
+        auto* e = root.createNewChildElement ("P");
+        e->setAttribute ("id", kParams[i].id); e->setAttribute ("v", (double) raw[(size_t) i]->load());
+    }
+    dest.getParentDirectory().createDirectory();
+    return root.writeTo (dest);
+}
+
+bool ShiverMillProcessor::loadPresetFile (const juce::File& f)
+{
+    if (! f.existsAsFile() || f.getSize() > 200 * 1024) return false;
+    auto xml = juce::XmlDocument::parse (f);
+    if (xml == nullptr || ! xml->hasTagName ("ShiverMillPreset")) return false;
+    pushUndo();
+    float p[kNumParams]; snapshot (p);
+    int applied = 0;
+    for (auto* e : xml->getChildWithTagNameIterator ("P"))
+        for (int i = 0; i < kNumParams; ++i)
+            if (e->getStringAttribute ("id") == kParams[i].id && i != p_selStart && i != p_selEnd && i != p_drone)
+            {
+                const double v = e->getDoubleAttribute ("v", (double) p[i]);
+                if (std::isfinite (v)) { p[i] = clampf ((float) v, kParams[i].min, kParams[i].max); ++applied; }
+            }
+    if (applied == 0) { history.pop_back(); return false; }
+    commit (p); markBaseline();
+    return true;
+}
+
+int ShiverMillProcessor::importPresetFiles (const juce::StringArray& paths, juce::String& message)
+{
+    int ok = 0, bad = 0; juce::File last;
+    const auto folder = presetsFolder();
+    folder.createDirectory();
+    for (auto& path : paths)
+    {
+        juce::File f (path);
+        auto xml = (f.existsAsFile() && f.hasFileExtension ("smpreset") && f.getSize() <= 200 * 1024) ? juce::XmlDocument::parse (f) : nullptr;
+        if (xml == nullptr || ! xml->hasTagName ("ShiverMillPreset")) { ++bad; continue; }
+        auto name = juce::File::createLegalFileName (f.getFileNameWithoutExtension());
+        auto dest = folder.getChildFile (name + ".smpreset");
+        for (int n = 2; dest.existsAsFile(); ++n) dest = folder.getChildFile (name + " " + juce::String (n) + ".smpreset");
+        if (f.copyFileTo (dest)) { ++ok; last = dest; } else ++bad;
+    }
+    if (last.existsAsFile()) loadPresetFile (last);
+    message = ok > 0 ? "Imported " + juce::String (ok) + (ok == 1 ? " preset" : " presets") + (bad > 0 ? ", skipped " + juce::String (bad) : juce::String())
+                     : (bad > 0 ? "Couldn't import " + juce::String (bad) + (bad == 1 ? " file" : " files") : juce::String());
+    return ok;
 }
 
 void ShiverMillProcessor::getStateInformation (juce::MemoryBlock& dest)

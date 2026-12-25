@@ -56,6 +56,27 @@ void Look::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce:
 juce::Font Look::getTextButtonFont (juce::TextButton&, int) { return font (12.5f, true); }
 juce::Font Look::getComboBoxFont (juce::ComboBox&) { return font (13.0f); }
 
+std::map<int, juce::String>& helpTable() { static std::map<int, juce::String> t; return t; }
+
+void ArrowButton::paintButton (juce::Graphics& g, bool over, bool down)
+{
+    auto r = getLocalBounds().toFloat();
+    g.setColour (down ? ui::edge.brighter (0.4f) : over ? ui::edge.brighter (0.2f) : ui::edge);
+    g.fillRoundedRectangle (r, 5.0f);
+    juce::Path path;
+    const auto c = r.getCentre(); const float k = r.getHeight() * 0.26f;
+    path.startNewSubPath (c.x - k, c.y + k * 0.7f);
+    path.lineTo (c.x - k, c.y - k * 0.1f);
+    path.addArc (c.x - k, c.y - k * 1.05f, k * 2.0f, k * 2.0f, -1.5708f, 1.5708f, false);   // top of the U-turn, ending on the right
+    path.lineTo (c.x + k, c.y + k * 0.35f);
+    juce::Path arrow; arrow.addTriangle (c.x + k - k * 0.6f, c.y + k * 0.2f, c.x + k + k * 0.6f, c.y + k * 0.2f, c.x + k, c.y + k * 0.95f);
+    g.setColour (isEnabled() ? ui::text : ui::dim.withAlpha (0.45f));
+    juce::Path flipped = path; juce::Path flippedArrow = arrow;
+    if (isRedo) { auto t = juce::AffineTransform::scale (-1.0f, 1.0f, c.x, c.y); flipped.applyTransform (t); flippedArrow.applyTransform (t); }
+    g.strokePath (flipped, juce::PathStrokeType (2.0f));
+    g.fillPath (flippedArrow);
+}
+
 Knob::Knob (ShiverMillProcessor& p, int id, const juce::String& title, juce::Colour accent, const juce::String& tip)
 {
     label.setText (title, juce::dontSendNotification);
@@ -65,6 +86,7 @@ Knob::Knob (ShiverMillProcessor& p, int id, const juce::String& title, juce::Col
     slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
     slider.setColour (juce::Slider::rotarySliderFillColourId, accent);
     slider.setTooltip (tip);
+    helpTable()[id] = tip;
     slider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
     slider.setColour (juce::Slider::textBoxTextColourId, ui::text);
     addAndMakeVisible (label); addAndMakeVisible (slider);
@@ -79,6 +101,7 @@ Toggle::Toggle (ShiverMillProcessor& p, int id, const juce::String& title, juce:
     setClickingTogglesState (true);
     setColour (juce::TextButton::buttonOnColourId, accent);
     setTooltip (tip);
+    helpTable()[id] = tip;
     setWantsKeyboardFocus (false);
     attach = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, kParams[id].id, *this);
 }
@@ -87,12 +110,14 @@ Choice::Choice (ShiverMillProcessor& p, int id, const juce::String& tip)
 {
     if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (p.apvts.getParameter (kParams[id].id))) addItemList (c->choices, 1);
     setTooltip (tip);
+    helpTable()[id] = tip;
     attach = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (p.apvts, kParams[id].id, *this);
 }
 
 //==============================================================================
 Waveform::Waveform (ShiverMillProcessor& p) : proc (p)
 {
+    helpTable()[p_selStart] = helpTable()[p_selEnd] = "Selection of the sound source.";
     setTooltip ("Drag the edges to trim, drag inside to slide, drag outside to draw a new selection. "
                 "Right-click sets grain Position. Scroll to zoom, Shift+scroll to pan, double-click to zoom.");
 }
@@ -259,7 +284,8 @@ ShiverMillEditor::ShiverMillEditor (ShiverMillProcessor& p)
       patRate      (p, p_patRate,      "Length of one pattern step"),
       glitchStep   (p, p_glitchStep,   "How often the plugin decides whether to start a repeat"),
       glitchSize   (p, p_glitchSize,   "Length of the slice that gets repeated"),
-      gate2Rate    (p, p_gate2Rate,    "Second gate speed. Combines with the Shiver gate for layered rhythms.")
+      gate2Rate    (p, p_gate2Rate,    "Second gate speed. Combines with the Shiver gate for layered rhythms."),
+      subFollow    (p, p_subFollow,    "Makes the sub move with the sound. Rhythm: gated by the pattern and gates. Level: rides the grain loudness. Pitch: follows the comb's pitch movement.")
 {
     const int savedWidth = proc.editorWidth.load();
     setLookAndFeel (&look);
@@ -335,35 +361,63 @@ ShiverMillEditor::ShiverMillEditor (ShiverMillProcessor& p)
         { p_bedSplit, "SPLIT", ui::lfo, "Frequency dividing the bed (below) from the top (above). Needs BED SPLIT on." },
         { p_bedChop, "BED CHOP", ui::lfo, "How much of the gates and pattern cuts also reach the bed. Low keeps it steady." },
         { p_carve, "CARVE", ui::lfo, "Ducks the bed briefly whenever the top hits, to open space." },
-        { p_gate2, "DEPTH", ui::mangle, "Depth of the second gate. 0 turns it off." } };
+        { p_gate2, "DEPTH", ui::mangle, "Depth of the second gate. 0 turns it off." },
+
+        { p_bedLevel, "BED LEVEL", ui::lfo, "Volume of the bed (the mangled band between the crossover and the split). Needs BED SPLIT on." },
+        { p_bedWidth, "BED WIDTH", ui::lfo, "Stereo width of the bed alone. Left is mono and centred, right is wide. Needs BED SPLIT on." },
+        { p_topWidth, "TOP WIDTH", ui::lfo, "Stereo width of everything above the split, so the highs can go wide while the bed stays put. Needs BED SPLIT on." },
+        { p_subFollowAmt, "FOLLOW AMT", ui::low, "How strongly the sub follows the mode chosen at left. 0 leaves the sub as it was." } };
     for (const auto& k : list) content.addAndMakeVisible (knobs.add (new Knob (p, k.id, k.title, k.c, k.tip)));
 
     for (juce::Component* c : { (juce::Component*) &wave, (juce::Component*) &drone, (juce::Component*) &keyTrack, (juce::Component*) &monoLow,
                                 (juce::Component*) &combLfoOn, (juce::Component*) &scanLfoOn, (juce::Component*) &gateRate, (juce::Component*) &combLfoRate,
                                 (juce::Component*) &combLfoShape, (juce::Component*) &scanLfoRate, (juce::Component*) &scanLfoShape, (juce::Component*) &presets,
                                 (juce::Component*) &patOn, (juce::Component*) &patSel, (juce::Component*) &patRate,
-                                (juce::Component*) &glitchOn, (juce::Component*) &bedOn, (juce::Component*) &glitchStep, (juce::Component*) &glitchSize, (juce::Component*) &gate2Rate })
+                                (juce::Component*) &glitchOn, (juce::Component*) &bedOn, (juce::Component*) &glitchStep, (juce::Component*) &glitchSize, (juce::Component*) &gate2Rate, (juce::Component*) &subFollow })
         content.addAndMakeVisible (c);
 
-    for (auto* b : { &loadButton, &randomButton, &nudgeButton, &undoButton, &sizeButton, &zoomSelButton, &zoomAllButton }) { content.addAndMakeVisible (b); b->setWantsKeyboardFocus (false); }
+    for (auto* b : { &loadButton, &randomButton, &nudgeButton, &sizeButton, &zoomSelButton, &zoomAllButton, &helpButton, &fileButton }) { content.addAndMakeVisible (b); b->setWantsKeyboardFocus (false); }
+    content.addAndMakeVisible (undoButton); content.addAndMakeVisible (redoButton);
+    undoButton.setWantsKeyboardFocus (false); redoButton.setWantsKeyboardFocus (false);
     randomButton.setColour (juce::TextButton::buttonColourId, ui::mangle);
     randomButton.setColour (juce::TextButton::textColourOffId, ui::bg);
     randomButton.setTooltip ("New random grain, mangle and LFO settings. Your selection, split and post controls stay put.");
     nudgeButton.setTooltip ("Small random variation of the current sound.");
-    undoButton.setTooltip ("Step back through randomize, nudge and preset changes.");
+    undoButton.setTooltip ("Undo (Ctrl+Z). Steps back through knob moves, randomize, nudge and presets.");
+    redoButton.setTooltip ("Redo (Ctrl+Shift+Z or Ctrl+Y).");
+    helpButton.setTooltip ("Turn the hover help on or off.");
+    fileButton.setTooltip ("Save, import and export presets.");
+    helpButton.setClickingTogglesState (true);
+    helpButton.setColour (juce::TextButton::buttonOnColourId, ui::low);
+    helpButton.onClick = [this] { setHelpOn (helpButton.getToggleState()); };
+    fileButton.onClick = [this] { presetMenu(); };
     loadButton.onClick   = [this] { chooseFile(); };
     randomButton.onClick = [this] { proc.randomise(); };
     nudgeButton.onClick  = [this] { proc.nudge(); };
     undoButton.onClick   = [this] { proc.undo(); };
+    redoButton.onClick   = [this] { proc.redo(); };
     sizeButton.onClick   = [this] { sizeMenu(); };
     zoomSelButton.onClick = [this] { wave.zoomToSelection(); };
     zoomAllButton.onClick = [this] { wave.showAll(); };
 
     presets.setTextWhenNothingSelected ("Starting points...");
-    int n = 1; for (const auto& pr : factoryPresets()) presets.addItem (pr.name, n++);
-    presets.onChange = [this] { if (presets.getSelectedId() > 0) proc.loadPreset (presets.getSelectedId() - 1); presets.setSelectedId (0, juce::dontSendNotification); };
+    refreshPresetList();
+    presets.onChange = [this]
+    {
+        const int id = presets.getSelectedId();
+        if (id > 0 && id < 1000) proc.loadPreset (id - 1);
+        else if (id >= 1000) { const auto names = proc.userPresetNames(); if (id - 1000 < names.size()) proc.loadPresetFile (ShiverMillProcessor::presetsFolder().getChildFile (names[id - 1000] + ".smpreset")); }
+        presets.setSelectedId (0, juce::dontSendNotification);
+    };
 
-    content.addChildComponent (tooltips);
+    {   // hover help is remembered between sessions (default on)
+        bool on = true;
+        if (auto xml = juce::XmlDocument::parse (ShiverMillProcessor::presetsFolder().getSiblingFile ("settings.xml"))) on = xml->getBoolAttribute ("help", true);
+        helpButton.setToggleState (on, juce::dontSendNotification);
+        setHelpOn (on);
+    }
+    addMouseListener (this, true);
+    setWantsKeyboardFocus (true);
     content.setSize (kW, kH);
     layout();
 
@@ -384,7 +438,95 @@ ShiverMillEditor::ShiverMillEditor (ShiverMillProcessor& p)
     timerCallback();
 }
 
-ShiverMillEditor::~ShiverMillEditor() { stopTimer(); setLookAndFeel (nullptr); }
+ShiverMillEditor::~ShiverMillEditor() { stopTimer(); removeMouseListener (this); tooltips.reset(); setLookAndFeel (nullptr); }
+
+void ShiverMillEditor::setHelpOn (bool on)
+{
+    tooltips.reset();
+    if (on) tooltips = std::make_unique<juce::TooltipWindow> (this, 450);
+    auto file = ShiverMillProcessor::presetsFolder().getSiblingFile ("settings.xml");
+    juce::XmlElement root ("ShiverMillSettings"); root.setAttribute ("help", on);
+    file.getParentDirectory().createDirectory();
+    root.writeTo (file);
+}
+
+bool ShiverMillEditor::keyPressed (const juce::KeyPress& k)
+{
+    const auto m = k.getModifiers();
+    if (! m.isCommandDown() && ! m.isCtrlDown()) return false;
+    const auto c = juce::CharacterFunctions::toLowerCase (k.getTextCharacter());
+    if (c == 'z' || k.getKeyCode() == 'Z') { if (m.isShiftDown()) proc.redo(); else proc.undo(); return true; }
+    if (c == 'y' || k.getKeyCode() == 'Y') { proc.redo(); return true; }
+    return false;
+}
+
+void ShiverMillEditor::refreshPresetList()
+{
+    presets.clear (juce::dontSendNotification);
+    int n = 1; for (const auto& pr : factoryPresets()) presets.addItem (pr.name, n++);
+    const auto names = proc.userPresetNames();
+    if (names.size() > 0)
+    {
+        presets.addSeparator(); presets.addSectionHeading ("My presets");
+        for (int i = 0; i < names.size(); ++i) presets.addItem (names[i], 1000 + i);
+    }
+}
+
+void ShiverMillEditor::presetMenu()
+{
+    juce::PopupMenu m;
+    m.addItem (1, "Save preset...");
+    m.addItem (2, "Import presets...");
+    m.addItem (3, "Export current preset...");
+    m.addSeparator();
+    m.addItem (4, "Show presets folder");
+    juce::Component::SafePointer<ShiverMillEditor> safe (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&fileButton),
+                     [safe] (int r)
+                     {
+                         if (safe == nullptr) return;
+                         if (r == 1 || r == 3) safe->chooseExportPreset();
+                         else if (r == 2) safe->chooseImportPresets();
+                         else if (r == 4) { ShiverMillProcessor::presetsFolder().createDirectory(); if (fileDialogsEnabled) ShiverMillProcessor::presetsFolder().revealToUser(); }
+                     });
+}
+
+void ShiverMillEditor::chooseExportPreset()
+{
+    if (! fileDialogsEnabled) return;
+    ShiverMillProcessor::presetsFolder().createDirectory();
+    chooser = std::make_unique<juce::FileChooser> ("Save preset", ShiverMillProcessor::presetsFolder().getChildFile ("My Preset.smpreset"), "*.smpreset");
+    juce::Component::SafePointer<ShiverMillEditor> safe (this);
+    chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
+                          [safe] (const juce::FileChooser& fc)
+                          {
+                              if (safe == nullptr || fc.getResult() == juce::File()) return;
+                              auto f = fc.getResult(); if (! f.hasFileExtension ("smpreset")) f = f.withFileExtension ("smpreset");
+                              const bool ok = safe->proc.exportPresetFile (f, f.getFileNameWithoutExtension());
+                              safe->message = ok ? "Saved " + f.getFileNameWithoutExtension() : "Couldn't save that preset";
+                              safe->refreshPresetList(); safe->content.repaint();
+                          });
+}
+
+void ShiverMillEditor::chooseImportPresets()
+{
+    if (! fileDialogsEnabled) return;
+    chooser = std::make_unique<juce::FileChooser> ("Import presets", juce::File(), "*.smpreset");
+    juce::Component::SafePointer<ShiverMillEditor> safe (this);
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectMultipleItems | juce::FileBrowserComponent::canSelectFiles,
+                          [safe] (const juce::FileChooser& fc)
+                          {
+                              if (safe == nullptr) return;
+                              juce::StringArray paths; for (auto& f : fc.getResults()) paths.add (f.getFullPathName());
+                              if (! paths.isEmpty()) safe->importPresets (paths);
+                          });
+}
+
+void ShiverMillEditor::importPresets (const juce::StringArray& paths)
+{
+    juce::String msg; proc.importPresetFiles (paths, msg);
+    message = msg; refreshPresetList(); content.repaint();
+}
 
 void ShiverMillEditor::paint (juce::Graphics& g) { g.fillAll (ui::bg); }
 
@@ -399,11 +541,14 @@ void ShiverMillEditor::resized()
 void ShiverMillEditor::layout()
 {
     loadButton.setBounds (196, 14, 108, 28);
-    presets.setBounds (312, 14, 206, 28);
+    helpButton.setBounds (158, 14, 28, 28);
+    presets.setBounds (312, 14, 180, 28);
+    fileButton.setBounds (496, 14, 28, 28);
     drone.setBounds (530, 14, 76, 28);
     randomButton.setBounds (636, 12, 130, 32);
     nudgeButton.setBounds (774, 14, 70, 28);
-    undoButton.setBounds (852, 14, 62, 28);
+    undoButton.setBounds (852, 14, 28, 28);
+    redoButton.setBounds (884, 14, 28, 28);
     sizeButton.setBounds (1028, 14, 60, 28);
 
     wave.setBounds (12, 58, 980, 168);
@@ -435,6 +580,9 @@ void ShiverMillEditor::layout()
     bedOn.setBounds (580, 870, 120, 24);
     for (int i = 0; i < 3; ++i) place (57 + i, 706 + i * 88, 866, 86, 100);
     gate2Rate.setBounds (984, 870, 96, 22); place (60, 984, 896, 96, 76);
+
+    for (int i = 0; i < 3; ++i) place (61 + i, 22 + i * 92, 1000, 90, 92);
+    subFollow.setBounds (580, 1004, 130, 24); place (64, 730, 1000, 90, 92);
 }
 
 void ShiverMillEditor::paintContent (juce::Graphics& g)
@@ -464,6 +612,13 @@ void ShiverMillEditor::paintContent (juce::Graphics& g)
 
     panel ({ 12, 720, 1076, 120 }, "", ui::pattern);
     panel ({ 12, 844, 1076, 128 }, "", ui::mangle);
+    panel ({ 12, 976, 1076, 120 }, "", ui::lfo);
+    g.setColour (ui::dim); g.setFont (font (11.0f, true));
+    g.drawText ("SEPARATION  (needs BED SPLIT on)", 22, 981, 300, 16, juce::Justification::centredLeft);
+    g.drawText ("SUB FOLLOW  (how the sub moves with the sound)", 580, 981, 360, 16, juce::Justification::centredLeft);
+    g.setFont (font (11.0f));
+    g.drawFittedText ("Bed = the mangled band between the crossover and the split. Top = everything above the split. Give the bed a different level and width from the top to keep the mix tight but separated.", 310, 1004, 250, 64, juce::Justification::topLeft, 4);
+    g.drawFittedText ("Rhythm gates the sub with the pattern. Level rides the grain loudness. Pitch follows the comb's pitch movement.", 580, 1036, 140, 56, juce::Justification::topLeft, 4);
     g.setColour (ui::dim); g.setFont (font (11.0f, true));
     g.drawText ("GLITCH  (mangled bands only)", 22, 849, 230, 16, juce::Justification::centredLeft);
     g.drawText ("BED  (between crossover and split)", 580, 849, 260, 16, juce::Justification::centredLeft);
@@ -486,9 +641,17 @@ void ShiverMillEditor::paintContent (juce::Graphics& g)
     g.drawText ("comb " + juce::String (juce::roundToInt (440.0f * std::pow (2.0f, (note - 69.0f) / 12.0f))) + " Hz", 770, 263, 94, 18, juce::Justification::centredRight);
 }
 
+void ShiverMillEditor::paintOver (juce::Graphics& g)
+{
+    if (! dragOver) return;
+    g.setColour (ui::low.withAlpha (0.8f)); g.drawRect (getLocalBounds().toFloat().reduced (2.0f), 3.0f);
+}
+
 void ShiverMillEditor::timerCallback()
 {
     undoButton.setEnabled (proc.canUndo());
+    redoButton.setEnabled (proc.canRedo());
+    if (++tickCount % 3 == 0) proc.captureTick (juce::ModifierKeys::currentModifiers.isAnyMouseButtonDown());
     wave.refresh();
     content.repaint (556, 256, 532, 30);
     content.repaint (20, 819, 180, 19);
@@ -510,7 +673,18 @@ void ShiverMillEditor::load (const juce::File& f)
     content.repaint();
 }
 
-void ShiverMillEditor::filesDropped (const juce::StringArray& files, int, int) { if (! files.isEmpty()) load (juce::File (files[0])); }
+void ShiverMillEditor::filesDropped (const juce::StringArray& files, int, int)
+{
+    dragOver = false; content.repaint();
+    juce::StringArray presetFiles; juce::File audio;
+    for (auto& f : files)
+    {
+        if (juce::File (f).hasFileExtension ("smpreset")) presetFiles.add (f);
+        else if (audio == juce::File()) audio = juce::File (f);
+    }
+    if (! presetFiles.isEmpty()) importPresets (presetFiles);
+    if (audio != juce::File()) load (audio);
+}
 
 void ShiverMillEditor::sizeMenu()
 {

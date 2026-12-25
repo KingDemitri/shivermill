@@ -1,24 +1,39 @@
 name: build
 on: [push, workflow_dispatch]
+env:
+  PLUGIN_VERSION: "4.0.${{ github.run_number }}"
 jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Engine tests
+        run: |
+          mkdir -p out
+          g++ -std=c++17 -O2 -Wall -Wextra tests/engine_test.cpp -o engine_test
+          ./engine_test out
   windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - run: cmake -S . -B build -A x64
+      - run: cmake -S . -B build -A x64 "-DPLUGIN_VERSION=${{ env.PLUGIN_VERSION }}"
       - run: cmake --build build --config Release --target ShiverMill_VST3 ShiverMill_Standalone --parallel
       - uses: actions/upload-artifact@v4
         with:
-          name: ShiverMill-Windows-VST3_4.0.${{ github.run_number }}
+          name: ShiverMill-Windows-VST3_${{ env.PLUGIN_VERSION }}
           path: build/ShiverMill_artefacts/Release/
   macos:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" "-DPLUGIN_VERSION=${{ env.PLUGIN_VERSION }}"
       - run: cmake --build build --target ShiverMill_VST3 ShiverMill_AU ShiverMill_Standalone --parallel 3
+      - name: Ad-hoc sign the bundles
+        run: |
+          codesign --force --deep -s - build/ShiverMill_artefacts/Release/VST3/ShiverMill.vst3
+          codesign --force --deep -s - build/ShiverMill_artefacts/Release/AU/ShiverMill.component
       - run: cd build/ShiverMill_artefacts/Release && zip -ry ../../../ShiverMill-macOS.zip VST3 AU Standalone
       - uses: actions/upload-artifact@v4
         with:
-          name: ShiverMill-macOS_4.0.${{ github.run_number }}
+          name: ShiverMill-macOS_${{ env.PLUGIN_VERSION }}
           path: ShiverMill-macOS.zip

@@ -1,5 +1,6 @@
 // Exercises the plugin the way a DAW would: processing, MIDI, file loading, state recall, editor scaling,
 // and loading the built .vst3 binary through a real VST3 host.
+#include <set>
 #include "../Source/PluginEditor.h"
 #include <cstdio>
 
@@ -71,19 +72,95 @@ int main (int argc, char** argv)
     for (double sr : { 44100.0, 96000.0 }) for (int bs : { 1, 17, 512, 8192 }) { q.setRateAndBufferSizeDetails (sr, bs); q.prepareToPlay (sr, bs); CHECK (run (q, bs, bs == 1 ? 4000 : 20, 2, true) >= 0, "stereo block"); CHECK (run (q, bs, 10, 1, true) >= 0, "mono block"); }
     juce::AudioBuffer<float> empty (2, 0); juce::MidiBuffer mm; q.processBlock (empty, mm);
 
+    // undo / redo: knob moves, presets, randomise; redo; a new edit clears redo
+    {
+        ShiverMillProcessor u; u.prepareToPlay (48000, 256);
+        u.captureTick (false);   // the editor's timer sets the baseline when it opens
+        const float v0 = u.value (sm::p_combFb);
+        u.noteUserActivity(); u.setParamWithGesture (sm::p_combFb, 0.5f);
+        for (int i = 0; i < 4; ++i) u.captureTick (false);
+        CHECK (u.canUndo(), "a settled knob move becomes an undo step");
+        u.noteUserActivity(); u.setParamWithGesture (sm::p_combFb, 0.2f); u.captureTick (true); u.captureTick (true); u.captureTick (true);
+        u.undo(); CHECK (std::abs (u.value (sm::p_combFb) - 0.5f) < 1.0e-4f, "undo steps back one knob move, even one still settling");
+        u.undo(); CHECK (std::abs (u.value (sm::p_combFb) - v0) < 1.0e-4f, "undo steps back to the start");
+        CHECK (! u.canUndo() && u.canRedo(), "undo stops at the start");
+        u.redo(); u.redo(); CHECK (std::abs (u.value (sm::p_combFb) - 0.2f) < 1.0e-4f, "redo returns to the latest");
+        CHECK (! u.canRedo(), "redo stops at the end");
+        u.undo(); u.noteUserActivity(); u.setParamWithGesture (sm::p_combFb, 0.7f); for (int i = 0; i < 4; ++i) u.captureTick (false);
+        CHECK (! u.canRedo(), "a new edit clears redo");
+        const float sz = u.value (sm::p_size); u.loadPreset (7); u.undo(); CHECK (std::abs (u.value (sm::p_size) - sz) < 1.0e-3f, "preset load undoes");
+        u.setParamWithGesture (sm::p_combFb, 0.33f);   // host-style change: no user activity, so no step
+        const bool had = u.canUndo(); for (int i = 0; i < 6; ++i) u.captureTick (false);
+        CHECK (u.canUndo() == had, "host automation does not create undo steps");
+    }
+
+    // preset files through real files
+    {
+        ShiverMillProcessor u; u.prepareToPlay (48000, 256);
+        const auto dir = outDir.getChildFile ("presets_test"); dir.deleteRecursively(); dir.createDirectory();
+        const auto sandbox = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("ShiverMill").getChildFile ("Presets");
+        const auto before = sandbox.findChildFiles (juce::File::findFiles, false, "*.smpreset").size();
+        u.setParamWithGesture (sm::p_combTune, 52.0f); u.setParamWithGesture (sm::p_glitchOn, 1.0f); u.setParamWithGesture (sm::p_subFollow, 2.0f);
+        const auto f = dir.getChildFile ("Roundtrip Test.smpreset");
+        CHECK (u.exportPresetFile (f, "Roundtrip Test"), "export preset");
+        u.setParamWithGesture (sm::p_combTune, 40.0f); u.setParamWithGesture (sm::p_glitchOn, 0.0f); u.setParamWithGesture (sm::p_subFollow, 0.0f);
+        CHECK (u.loadPresetFile (f) && std::abs (u.value (sm::p_combTune) - 52.0f) < 0.02f && u.value (sm::p_glitchOn) > 0.5f && std::abs (u.value (sm::p_subFollow) - 2.0f) < 0.01f, "preset file loads back");
+        u.undo(); CHECK (std::abs (u.value (sm::p_combTune) - 40.0f) < 0.02f, "loading a preset file is undoable");
+        const auto upper = dir.getChildFile ("Upper Case.SMPRESET"); f.copyFileTo (upper);
+        const auto txt = dir.getChildFile ("notes.txt"); txt.replaceWithText ("hello");
+        const auto broken = dir.getChildFile ("Broken.smpreset"); broken.replaceWithText ("<ShiverMillPreset><P id=\"nothing\" v=\"1\"/></ShiverMillPreset>");
+        const auto notxml = dir.getChildFile ("Garbage.smpreset"); notxml.replaceWithText ("not xml at all");
+        juce::String msg;
+        const int n1 = u.importPresetFiles ({ f.getFullPathName(), upper.getFullPathName(), txt.getFullPathName(), notxml.getFullPathName() }, msg);
+        CHECK (n1 == 2, "import accepts good files (upper-case extension too) and refuses .txt and garbage");
+        CHECK (! u.loadPresetFile (broken), "a preset with no known parameters is refused");
+        const int n2 = u.importPresetFiles ({ f.getFullPathName() }, msg);
+        CHECK (n2 == 1 && sandbox.findChildFiles (juce::File::findFiles, false, "*.smpreset").size() == before + 3, "name clash is renamed, not overwritten");
+        for (auto& x : sandbox.findChildFiles (juce::File::findFiles, false, "Roundtrip Test*.smpreset")) x.deleteFile();
+        for (auto& x : sandbox.findChildFiles (juce::File::findFiles, false, "Upper Case*.smpreset")) x.deleteFile();
+        dir.deleteRecursively();
+    }
+
+    // every parameter has hover help, switches are Off/On choices, names are unique, creating and destroying instances is safe
+    {
+        ShiverMillProcessor u; std::unique_ptr<juce::AudioProcessorEditor> e (u.createEditor());
+        for (int i = 0; i < sm::kNumParams; ++i)
+        {
+            if (i == sm::p_seed) continue;     // set by Randomize, has no control of its own
+            CHECK (helpTable().count (i) > 0 && helpTable()[i].isNotEmpty(), (juce::String ("help text for ") + sm::kParams[i].id).toRawUTF8());
+        }
+        juce::StringArray names;
+        for (int i = 0; i < sm::kNumParams; ++i)
+        {
+            auto* par = u.apvts.getParameter (sm::kParams[i].id); names.add (par->getName (64));
+            if (sm::kParams[i].kind == sm::kBool) CHECK (dynamic_cast<juce::AudioParameterChoice*> (par) != nullptr, "switches are Off/On choice parameters");
+        }
+        CHECK (names.size() == (int) std::set<std::string> ([&] { std::set<std::string> s; for (auto& n : names) s.insert (n.toStdString()); return s; }()).size(), "parameter names are unique");
+    }
+    {
+        ShiverMillProcessor src; src.setParamWithGesture (sm::p_glitchOn, 1.0f); juce::MemoryBlock st; src.getStateInformation (st);
+        for (int i = 0; i < 20; ++i)
+        {
+            ShiverMillProcessor u; u.setStateInformation (st.getData(), (int) st.getSize()); u.prepareToPlay (i % 2 ? 44100 : 96000, 128 + i);
+            std::unique_ptr<juce::AudioProcessorEditor> e (u.createEditor()); (void) e;
+        }
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (150);
+        CHECK (true, "instant create and destroy");
+    }
+
     // editor at several sizes, with snapshots
     {
         ShiverMillProcessor u; u.setRateAndBufferSizeDetails (48000, 512); u.prepareToPlay (48000, 512); u.setParamWithGesture (sm::p_selStart, 0.18f); u.setParamWithGesture (sm::p_selEnd, 0.72f); u.setParamWithGesture (sm::p_combLfoOn, 1); u.loadPreset (6);
         run (u, 512, 60, 2, true);
         u.editorWidth = 1375;
-        { std::unique_ptr<juce::AudioProcessorEditor> r (u.createEditor()); CHECK (r->getWidth() == 1375 && r->getHeight() == 1225, "editor reopens at saved size"); }
+        { std::unique_ptr<juce::AudioProcessorEditor> r (u.createEditor()); CHECK (r->getWidth() == 1375 && r->getHeight() == 1380, "editor reopens at saved size"); }
         u.editorWidth = 0;
         std::unique_ptr<juce::AudioProcessorEditor> e (u.createEditor());
         CHECK (e->getWidth() > 560, "first open is not stuck at minimum size");
         std::printf ("first-open size %d x %d\n", e->getWidth(), e->getHeight());
         for (int w : { 550, 1100, 1650 })
         {
-            e->setSize (w, juce::roundToInt (w * 980.0 / 1100.0));
+            e->setSize (w, juce::roundToInt (w * 1104.0 / 1100.0));
             juce::MessageManager::getInstance()->runDispatchLoopUntil (120);
             const auto img = e->createComponentSnapshot (e->getLocalBounds());
             const auto f = outDir.getChildFile ("ui_" + juce::String (w) + ".png"); f.deleteFile();

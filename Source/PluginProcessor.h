@@ -49,8 +49,19 @@ public:
     void randomise();
     void nudge();
     void undo();
+    void redo();
     bool canUndo() const { return ! history.empty(); }
+    bool canRedo() const { return ! redoSteps.empty(); }
+    void noteUserActivity() { userTouched = true; }
+    void captureTick (bool mouseDown);          // message thread, about every 100 ms
     void loadPreset (int index);
+
+    // Preset files (.smpreset): parameter values only, never the sound source.
+    static juce::File presetsFolder();
+    juce::StringArray userPresetNames() const;
+    bool loadPresetFile (const juce::File&);
+    bool exportPresetFile (const juce::File&, const juce::String& name);
+    int importPresetFiles (const juce::StringArray& paths, juce::String& message);
     void setParamWithGesture (int id, float value);
     float value (int id) const { return raw[(size_t) id]->load(); }
 
@@ -74,6 +85,12 @@ private:
     mutable juce::SpinLock sampleLock;
     SamplePtr current, audioSample;
     std::vector<SamplePtr> retired;         // keeps old samples alive so the audio thread never frees memory
-    std::deque<std::array<float, sm::kNumParams>> history;
+    struct Step { std::array<float, sm::kNumParams> a; bool bulk; };
+    std::deque<Step> history;
+    std::vector<Step> redoSteps;
+    std::array<float, sm::kNumParams> baseline {}, lastTick {};
+    bool baselineSet = false, userTouched = false;
+    int steadyTicks = 0;
+    void markBaseline();
     sm::Rng uiRng;
 };
