@@ -79,15 +79,22 @@ int main()
         if (desktopWindows() > before)
         {
             ++menusOpened;
-            for (int i = desktopWindows() - 1; i >= 0; --i)
+            bool menuClosed = false;
+            for (int i = desktopWindows() - 1; i >= 0 && ! menuClosed; --i)
                 if (auto* comp = juce::Desktop::getInstance().getComponent (i); comp != nullptr && comp != e.get() && comp->getPeer() != nullptr)
                 {
                     juce::Random rr (txt.length() + i);
-                    for (int k = 0; k < 4; ++k)
+                    juce::Component::SafePointer<juce::Component> alive (comp);
+                    for (int k = 0; k < 4 && alive != nullptr; ++k)
                     {
-                        const juce::Point<float> at ((float) comp->getWidth() * 0.5f, (float) (6 + rr.nextInt (juce::jmax (1, comp->getHeight() - 12))));
-                        send (comp->getPeer(), at, false, false); pump (30); send (comp->getPeer(), at, true, false); pump (10); send (comp->getPeer(), at, false, false); pump (60); ++popupClicks;
-                        if (desktopWindows() <= before) break;
+                        auto* c = alive.getComponent(); if (c == nullptr) { menuClosed = true; break; }
+                        const juce::Point<float> at ((float) c->getWidth() * 0.5f, (float) (6 + rr.nextInt (juce::jmax (1, c->getHeight() - 12))));
+                        send (c->getPeer(), at, false, false); pump (30);
+                        if (alive == nullptr) { menuClosed = true; break; }
+                        send (alive->getPeer(), at, true, false); pump (10);
+                        if (alive == nullptr) { menuClosed = true; break; }
+                        send (alive->getPeer(), at, false, false); pump (60); ++popupClicks;
+                        if (alive == nullptr || desktopWindows() <= before) { menuClosed = true; break; }
                     }
                 }
         }

@@ -108,3 +108,11 @@ Verified so far on Linux only: engine tests, VST3 build, loading and playing it 
 and editor scaling. Windows/macOS builds, the AU, and behaviour inside specific commercial DAWs are untested.
 
 JUCE has its own licence (AGPLv3 or JUCE's commercial/starter terms); check it before distributing the plugin.
+
+## Checks that run on every push
+- Engine tests, VST3 host test and a click storm (real mouse events with audio running) on Linux
+- pluginval at strictness 10 with seeds 1, 42 and 9001 on Linux and Windows
+- The Steinberg VST3 validator on Linux
+- Windows and macOS builds (macOS is ad-hoc signed)
+
+Starting points is now a menu grouped as Original, Studies and Gated and glitchy, plus My presets.
